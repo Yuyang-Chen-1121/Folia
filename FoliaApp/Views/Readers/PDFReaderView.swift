@@ -773,7 +773,13 @@ private extension Notification.Name {
 
 // MARK: - Interactive PDFView with Click-to-Select, Delete Key, & Right-Click Annotation Deletion
 
-private final class FoliaInteractivePDFView: PDFView {
+@MainActor
+protocol FoliaPDFAnnotationOwner: AnyObject {
+    var hasSelectedPDFAnnotation: Bool { get }
+}
+
+private final class FoliaInteractivePDFView: PDFView, FoliaPDFAnnotationOwner {
+    var hasSelectedPDFAnnotation: Bool { selectedAnnotationInfo != nil }
     var foliaDocumentID: String = ""
     var isEnglish: Bool = false
     var onAnnotationSelected: ((SelectedPDFAnnotation?) -> Void)?

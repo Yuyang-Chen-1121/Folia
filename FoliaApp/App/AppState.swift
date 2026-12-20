@@ -20,6 +20,12 @@ public enum SidebarSelection: Hashable, Sendable {
     case trash
 }
 
+public enum ActiveDeleteScope: Sendable {
+    case sidebar
+    case documentList
+    case annotations
+}
+
 public enum DocumentSortOption: String, CaseIterable, Identifiable, Sendable {
     case addedDesc
     case yearDesc
@@ -126,6 +132,11 @@ public final class AppState {
     // Workspace, Multi-Document Low-Memory Tabs, Multi-Selection & Split View
     public var selectedDocumentID: String?
     public var selectedDocumentIDs: Set<String> = []
+    public var selectedCollectionIDs: Set<String> = []
+    @ObservationIgnored public var lastClickedCollectionID: String?
+    public var selectedAnnotationID: String?
+    public var activeDeleteScope: ActiveDeleteScope = .documentList
+    public var pendingPermanentDeleteDocIDs: [String]?
     public var openTabIDs: [String] = []
     public var secondaryDocumentID: String?
     public var isSplitViewEnabled: Bool = false
@@ -164,6 +175,10 @@ public final class AppState {
     public var toastMessage: String?
     public var toastIsError: Bool = false
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    // In-App GitHub Release Auto-Updater
+    public var updateState: AppUpdateState = .idle
+    @ObservationIgnored private var periodicUpdateTask: Task<Void, Never>?
 
     // Cloud Sync State (Zero-Config Auto-Detected Cloud Drives + Optional API Transport)
     public var detectedCloudDrives: [DetectedCloudDrive] = []
@@ -305,17 +320,29 @@ public final class AppState {
     }
 
     public func refreshAppIcon() {
-        // Leave applicationIconImage as nil so macOS natively renders the compiled
-        // Light/Dark Liquid Glass AppIcon.iconstack from Assets.car without flashing on launch/quit.
-        if NSApplication.shared.applicationIconImage != nil {
-            NSApplication.shared.applicationIconImage = nil
+        if #available(macOS 26, *) {
+            // Never read or write NSApplication.shared.applicationIconImage on macOS 26+ Tahoe:
+            // touching applicationIconImage bypasses native Liquid Glass AppIcon.iconstack rendering
+            // and can lock the Dock tile to a static Light bitmap.
+            return
         }
+        // Fallback for macOS 14–15 where Icon Composer Dark Dock icons are not supported by the OS.
+        guard let template = NSImage(named: "FoliaBrandIcon") else { return }
+        let appearance = NSAppearance(named: systemIsDark ? .darkAqua : .aqua)
+        let size = NSSize(width: 512, height: 512)
+        let rendered = NSImage(size: size)
+        rendered.lockFocus()
+        appearance?.performAsCurrentDrawingAppearance {
+            template.draw(in: NSRect(origin: .zero, size: size))
+        }
+        rendered.unlockFocus()
+        NSApplication.shared.applicationIconImage = rendered
     }
 
     public func showAboutPanel() {
-        let icon = NSImage(named: "FoliaBrandIcon") ?? NSApplication.shared.applicationIconImage
+        let icon = NSImage(named: "FoliaBrandIcon")
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "5"
         var options: [NSApplication.AboutPanelOptionKey: Any] = [
             .applicationName: "Folia",
             .applicationVersion: version,
@@ -343,6 +370,127 @@ public final class AppState {
         await openLibrary(at: settings.libraryURL)
         await consumeSharedInbox()
         configureAutoBackupTimer()
+        scheduleAutomaticUpdateChecks()
+    }
+
+    // MARK: - In-App GitHub Release Auto-Updater
+
+    private func scheduleAutomaticUpdateChecks() {
+        periodicUpdateTask?.cancel()
+        periodicUpdateTask = Task { [weak self] in
+            // Delay initial check slightly so app startup stays 0ms-overhead
+            try? await Task.sleep(for: .seconds(2))
+            while !Task.isCancelled {
+                await self?.checkForUpdates(userInitiated: false)
+                try? await Task.sleep(for: .seconds(6 * 3600))
+            }
+        }
+    }
+
+    public func checkForUpdates(userInitiated: Bool) async {
+        guard !updateState.isBusy else { return }
+        let previousState = updateState
+        if userInitiated {
+            updateState = .checking
+        }
+
+        do {
+            guard let release = try await FoliaUpdateService.fetchLatestRelease() else {
+                updateState = .upToDate
+                if userInitiated {
+                    showToast(tr(
+                        "当前已是最新版本（V\(FoliaUpdateService.currentAppVersion)）",
+                        "Already up to date (V\(FoliaUpdateService.currentAppVersion))"
+                    ))
+                }
+                return
+            }
+
+            if ReleaseVersionComparator.isNewer(release.version, than: FoliaUpdateService.currentAppVersion) {
+                updateState = .updateAvailable(release)
+                if userInitiated {
+                    showToast(tr(
+                        "发现新版本 V\(release.version)，再次点击圆圈箭头即可自动更新",
+                        "Update V\(release.version) available — click again to install"
+                    ))
+                }
+            } else {
+                updateState = .upToDate
+                if userInitiated {
+                    showToast(tr(
+                        "当前已是最新版本（V\(FoliaUpdateService.currentAppVersion)）",
+                        "Already up to date (V\(FoliaUpdateService.currentAppVersion))"
+                    ))
+                }
+            }
+        } catch {
+            updateState = previousState == .checking ? .idle : previousState
+            if userInitiated {
+                showToast(
+                    tr("检查更新失败，请检查网络连接", "Update check failed. Check your network."),
+                    isError: true
+                )
+            }
+        }
+    }
+
+    public func installAvailableUpdate() async {
+        guard case let .updateAvailable(release) = updateState else { return }
+        updateState = .downloading(progress: 0, release: release)
+
+        let actID = beginActivity(
+            title: tr("正在更新 Folia V\(release.version)", "Updating to Folia V\(release.version)"),
+            detail: tr("正在下载更新包…", "Downloading release archive…"),
+            progress: 0
+        )
+
+        do {
+            let prepared = try await FoliaUpdateService.prepareInPlaceUpdate(release) { [weak self] ratio in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.updateState = .downloading(progress: ratio, release: release)
+                    let pct = Int((ratio * 100).rounded())
+                    self.updateActivity(
+                        actID,
+                        detail: ratio >= 0.99
+                            ? self.tr("正在校验并解压安装…", "Verifying & extracting…")
+                            : self.tr("正在下载更新包… \(pct)%", "Downloading update… \(pct)%"),
+                        progress: ratio
+                    )
+                }
+            }
+
+            updateState = .installing(release)
+            updateActivity(actID, detail: tr("正在重启应用完成更新…", "Relaunching updated Folia…"), progress: 1.0)
+
+            // Flush settings & close SQLite cleanly before replacing the bundle
+            persistSettingsNow()
+            await libraryManager?.close()
+            try FoliaUpdateService.launchSwapScript(prepared.scriptURL)
+            endActivity(actID)
+            NSApplication.shared.terminate(nil)
+        } catch let err as FoliaUpdateError {
+            endActivity(actID)
+            updateState = .updateAvailable(release)
+            if case .readOnlyInstallLocation = err {
+                showToast(
+                    tr("请先将 Folia 移至「应用程序」文件夹后再自动更新", "Move Folia to /Applications before auto-updating"),
+                    isError: true
+                )
+            } else {
+                showToast(
+                    tr("自动更新失败：\(err.localizedDescription)", "Auto-update failed: \(err.localizedDescription)"),
+                    isError: true
+                )
+            }
+        } catch {
+            endActivity(actID)
+            updateState = .updateAvailable(release)
+            showToast(
+                tr("自动更新失败：\(error.localizedDescription)", "Auto-update failed: \(error.localizedDescription)"),
+                isError: true
+            )
+        }
     }
 
     public func openLibrary(at url: URL) async {
@@ -446,6 +594,8 @@ public final class AppState {
 
     /// Handles single-click, Cmd+Click toggle multi-select, and Shift+Click range selection.
     public func handleDocumentClick(_ doc: Document, isCommandPressed: Bool, isShiftPressed: Bool) {
+        activeDeleteScope = .documentList
+        NSApp.keyWindow?.makeFirstResponder(nil)
         if isCommandPressed {
             if selectedDocumentIDs.contains(doc.id) {
                 selectedDocumentIDs.remove(doc.id)
@@ -640,6 +790,7 @@ public final class AppState {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = false
         panel.prompt = tr("导入", "Import")
         if panel.runModal() == .OK {
             Task { await importFiles(panel.urls) }
@@ -651,6 +802,7 @@ public final class AppState {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
+        panel.treatsFilePackagesAsDirectories = false
         panel.prompt = tr("导入文件夹", "Import Folder")
         if panel.runModal() == .OK {
             Task { await importFiles(panel.urls) }
@@ -1038,13 +1190,140 @@ public final class AppState {
         await reloadAll()
     }
 
+    /// Handles single-click, Cmd+Click toggle multi-select, and Shift+Click range selection for Sidebar Groups.
+    public func handleCollectionClick(
+        _ collection: CollectionItem,
+        orderedIDs: [String],
+        isCommandPressed: Bool,
+        isShiftPressed: Bool
+    ) {
+        activeDeleteScope = .sidebar
+        NSApp.keyWindow?.makeFirstResponder(nil)
+
+        if isCommandPressed {
+            // Seed previously active single-selected group so Cmd+Click immediately builds a 2+ selection
+            if selectedCollectionIDs.isEmpty, case let .collection(activeID) = sidebarSelection {
+                selectedCollectionIDs.insert(activeID)
+            }
+            if selectedCollectionIDs.contains(collection.id) {
+                selectedCollectionIDs.remove(collection.id)
+                if case let .collection(activeID) = sidebarSelection, activeID == collection.id {
+                    if let fallbackID = orderedIDs.first(where: { selectedCollectionIDs.contains($0) }) {
+                        sidebarSelection = .collection(fallbackID)
+                    } else {
+                        sidebarSelection = .smartView("builtin.all")
+                    }
+                }
+            } else {
+                selectedCollectionIDs.insert(collection.id)
+                lastClickedCollectionID = collection.id
+                sidebarSelection = .collection(collection.id)
+            }
+            return
+        }
+
+        if isShiftPressed {
+            let anchorID: String?
+            if let last = lastClickedCollectionID, orderedIDs.contains(last) {
+                anchorID = last
+            } else if case let .collection(activeID) = sidebarSelection, orderedIDs.contains(activeID) {
+                anchorID = activeID
+            } else {
+                anchorID = nil
+            }
+            if let anchorID,
+               let startIdx = orderedIDs.firstIndex(of: anchorID),
+               let endIdx = orderedIDs.firstIndex(of: collection.id) {
+                let low = min(startIdx, endIdx)
+                let high = max(startIdx, endIdx)
+                selectedCollectionIDs = Set(orderedIDs[low...high])
+                sidebarSelection = .collection(collection.id)
+                return
+            }
+        }
+
+        selectedCollectionIDs = [collection.id]
+        lastClickedCollectionID = collection.id
+        sidebarSelection = .collection(collection.id)
+    }
+
     public func deleteCollection(id: String) async {
+        await deleteCollections(ids: [id])
+    }
+
+    public func deleteCollections(ids: [String]) async {
         guard let manager = libraryManager else { return }
-        try? await manager.repository.deleteCollection(id: id)
-        if case let .collection(active) = sidebarSelection, active == id {
+        let uniqueIDs = Array(Set(ids))
+        guard !uniqueIDs.isEmpty else { return }
+
+        for id in uniqueIDs {
+            try? await manager.repository.deleteCollection(id: id)
+        }
+        selectedCollectionIDs.subtract(uniqueIDs)
+        if let last = lastClickedCollectionID, uniqueIDs.contains(last) {
+            lastClickedCollectionID = nil
+        }
+        if case let .collection(active) = sidebarSelection, uniqueIDs.contains(active) {
             sidebarSelection = .smartView("builtin.all")
         }
         await reloadAll()
+        showToast(
+            uniqueIDs.count == 1
+                ? tr("已删除分组", "Group deleted")
+                : tr("已删除 \(uniqueIDs.count) 个分组", "Deleted \(uniqueIDs.count) groups")
+        )
+    }
+
+    /// Unified keyboard Delete / Backspace handler respecting the active pane and current selection.
+    @discardableResult
+    public func performContextualDelete() -> Bool {
+        switch activeDeleteScope {
+        case .sidebar:
+            if !selectedCollectionIDs.isEmpty {
+                let ids = Array(selectedCollectionIDs)
+                Task { await deleteCollections(ids: ids) }
+                return true
+            }
+            if case let .collection(cid) = sidebarSelection {
+                Task { await deleteCollections(ids: [cid]) }
+                return true
+            }
+            if case let .smartView(svID) = sidebarSelection,
+               let sv = smartViews.first(where: { $0.id == svID }),
+               !sv.isBuiltin {
+                Task { await deleteSmartView(id: svID) }
+                return true
+            }
+            return false
+
+        case .annotations:
+            if let annID = selectedAnnotationID,
+               let ann = selectedAnnotations.first(where: { $0.id == annID }) {
+                Task { await deleteAnnotation(ann) }
+                return true
+            }
+            return false
+
+        case .documentList:
+            let visibleIDs = Set(filteredDocuments.map(\.id))
+            let rawTargets: [String]
+            if !selectedDocumentIDs.isEmpty {
+                rawTargets = Array(selectedDocumentIDs)
+            } else if let current = selectedDocumentID {
+                rawTargets = [current]
+            } else {
+                rawTargets = []
+            }
+            let targets = rawTargets.filter { visibleIDs.contains($0) }
+            guard !targets.isEmpty else { return false }
+
+            if isViewingTrash {
+                pendingPermanentDeleteDocIDs = targets
+            } else {
+                Task { await moveDocumentsToTrash(targets) }
+            }
+            return true
+        }
     }
 
     public func addDocument(_ docID: String, toCollection collectionID: String) async {
@@ -1111,8 +1390,16 @@ public final class AppState {
     public func deleteAnnotation(_ item: AnnotationItem) async {
         guard let manager = libraryManager else { return }
 
-        // 1. Optimistically remove from Inspector list immediately
+        // 1. Optimistically remove from Inspector list immediately and advance keyboard selection
+        let removedIndex = selectedAnnotations.firstIndex(where: { $0.id == item.id })
         selectedAnnotations.removeAll { $0.id == item.id }
+        if selectedAnnotationID == item.id {
+            if let idx = removedIndex, !selectedAnnotations.isEmpty {
+                selectedAnnotationID = selectedAnnotations[min(idx, selectedAnnotations.count - 1)].id
+            } else {
+                selectedAnnotationID = selectedAnnotations.first?.id
+            }
+        }
 
         // 2. Notify any live PDFView synchronously so visual highlight/underline/excerpt disappears immediately
         let handledByLiveViewer = LivePDFRegistry.shared.removeAnnotation(item)
@@ -1413,6 +1700,20 @@ public final class AppState {
             return list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         case .authorAsc:
             return list.sorted { $0.firstAuthorLastName.localizedCaseInsensitiveCompare($1.firstAuthorLastName) == .orderedAscending }
+        }
+    }
+
+    private func persistSettingsNow() {
+        persistSettingsTask?.cancel()
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: AppState.settingsDefaultsKey)
+            let sharedConfigURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Folia/config.json")
+            try? FileManager.default.createDirectory(
+                at: sharedConfigURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: sharedConfigURL, options: .atomic)
         }
     }
 

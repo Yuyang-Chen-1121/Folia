@@ -1,6 +1,7 @@
 @testable import FoliaCore
 @testable import FoliaLibrary
 @testable import FoliaMetadata
+@testable import FoliaReader
 import XCTest
 
 final class FoliaLibraryTests: XCTestCase {
@@ -177,6 +178,103 @@ final class FoliaLibraryTests: XCTestCase {
         let relocated = try XCTUnwrap(relocatedRaw)
         XCTAssertEqual(relocated.fileRelPath, "MustRead/attention_paper.txt")
         XCTAssertTrue(FileManager.default.fileExists(atPath: manager.paths.resolveRelativePath("MustRead/attention_paper.txt").path))
+
+        await manager.close()
+    }
+
+    func testUnpackedEPUBPackageFolderAndDirectMultiImport() async throws {
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("folia_epub_pkg_lib_\(UUID().uuidString)")
+        let srcDir = FileManager.default.temporaryDirectory.appendingPathComponent("folia_epub_pkg_src_\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: tmpRoot)
+            try? FileManager.default.removeItem(at: srcDir)
+        }
+
+        func makeUnpackedEPUB(at epubDir: URL, title: String, author: String, chapterText: String) throws {
+            let fm = FileManager.default
+            try fm.createDirectory(at: epubDir.appendingPathComponent("META-INF"), withIntermediateDirectories: true)
+            try fm.createDirectory(at: epubDir.appendingPathComponent("OEBPS"), withIntermediateDirectories: true)
+            try "application/epub+zip".write(to: epubDir.appendingPathComponent("mimetype"), atomically: true, encoding: .utf8)
+            try """
+            <?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles>
+                <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+              </rootfiles>
+            </container>
+            """.write(to: epubDir.appendingPathComponent("META-INF/container.xml"), atomically: true, encoding: .utf8)
+            try """
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>\(title)</dc:title>
+                <dc:creator>\(author)</dc:creator>
+              </metadata>
+              <manifest>
+                <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine>
+                <itemref idref="ch1"/>
+              </spine>
+            </package>
+            """.write(to: epubDir.appendingPathComponent("OEBPS/content.opf"), atomically: true, encoding: .utf8)
+            try """
+            <html xmlns="http://www.w3.org/1999/xhtml"><body><p>\(chapterText)</p></body></html>
+            """.write(to: epubDir.appendingPathComponent("OEBPS/ch1.xhtml"), atomically: true, encoding: .utf8)
+        }
+
+        // Case 1: Folder "Books" containing Apple Books unpacked `.epub/` directory packages
+        let booksDir = srcDir.appendingPathComponent("Books", isDirectory: true)
+        let bookA = booksDir.appendingPathComponent("AlphaBook.epub", isDirectory: true)
+        let bookB = booksDir.appendingPathComponent("BetaBook.epub", isDirectory: true)
+        try makeUnpackedEPUB(at: bookA, title: "Alpha Book", author: "Alice", chapterText: "Chapter one of Alpha.")
+        try makeUnpackedEPUB(at: bookB, title: "Beta Book", author: "Bob", chapterText: "Chapter one of Beta.")
+
+        let manager = try await LibraryManager(rootURL: tmpRoot)
+        let folderOutcomes = await manager.importURLs([booksDir], autoEnrichMetadata: false)
+        let importedFromFolder = folderOutcomes.compactMap { outcome -> Document? in
+            if case let .imported(doc) = outcome { return doc }
+            return nil
+        }
+        XCTAssertEqual(importedFromFolder.count, 2)
+        XCTAssertTrue(importedFromFolder.allSatisfy { $0.fileFormat == .epub })
+
+        // Verify ONLY the "Books" folder became a Group (NEVER "AlphaBook.epub" or "BetaBook.epub"!)
+        let colsAfterFolder = try await manager.repository.fetchCollections()
+        XCTAssertEqual(colsAfterFolder.map(\.name), ["Books"])
+
+        // Verify stored files are canonical single-file EPUB ZIPs readable by quick shelf extractor & EPUBEngine
+        for doc in importedFromFolder {
+            let storedURL = manager.paths.resolveRelativePath(doc.fileRelPath)
+            var isDir: ObjCBool = false
+            XCTAssertTrue(FileManager.default.fileExists(atPath: storedURL.path, isDirectory: &isDir))
+            XCTAssertFalse(isDir.boolValue)
+            let quick = EPUBEngine.extractQuickShelfMetadata(epubURL: storedURL)
+            XCTAssertEqual(quick?.title, doc.title)
+        }
+
+        // Case 2: Re-importing directly selected unpacked `.epub/` packages -> deduped & ZERO fake groups created!
+        let bookC = srcDir.appendingPathComponent("GammaBook.epub", isDirectory: true)
+        try makeUnpackedEPUB(at: bookC, title: "Gamma Book", author: "Carol", chapterText: "Chapter one of Gamma.")
+        let directOutcomes = await manager.importURLs([bookA, bookC], autoEnrichMetadata: false)
+        XCTAssertEqual(directOutcomes.count, 2)
+        if case .duplicate = directOutcomes[0] {} else { XCTFail("Expected duplicate on re-imported unpacked EPUB") }
+        if case let .imported(gammaDoc) = directOutcomes[1] {
+            XCTAssertEqual(gammaDoc.title, "Gamma Book")
+            XCTAssertEqual(gammaDoc.fileFormat, .epub)
+        } else {
+            XCTFail("Expected GammaBook.epub package to import directly as an EPUB document")
+        }
+        let colsAfterDirect = try await manager.repository.fetchCollections()
+        XCTAssertEqual(colsAfterDirect.map(\.name), ["Books"])
+
+        // Case 3: Importing an empty folder creates ZERO ghost groups
+        let emptyDir = srcDir.appendingPathComponent("EmptyFolder", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        let emptyOutcomes = await manager.importURLs([emptyDir], autoEnrichMetadata: false)
+        XCTAssertTrue(emptyOutcomes.isEmpty)
+        let colsAfterEmpty = try await manager.repository.fetchCollections()
+        XCTAssertEqual(colsAfterEmpty.map(\.name), ["Books"])
 
         await manager.close()
     }

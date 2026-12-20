@@ -40,6 +40,19 @@ public actor LibraryManager {
         collectionID: String? = nil,
         mirrorFolderCollections: Bool = true
     ) async -> [ImportOutcome] {
+        // Hold security-scoped access across BOTH planning and file reading/copying
+        var scopedURLs: [URL] = []
+        for url in urls {
+            if url.startAccessingSecurityScopedResource() {
+                scopedURLs.append(url)
+            }
+        }
+        defer {
+            for url in scopedURLs {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
         let planned = await planImports(
             from: urls,
             baseCollectionID: collectionID,
@@ -75,8 +88,30 @@ public actor LibraryManager {
         }
 
         do {
+            let fm = FileManager.default
+            var srcIsDir: ObjCBool = false
+            guard fm.fileExists(atPath: sourceURL.path, isDirectory: &srcIsDir) else {
+                return .failed(sourceURL: sourceURL, reason: FoliaError.fileNotFound(sourceURL.path).localizedDescription)
+            }
+
+            // Apple Books & macOS often store `.epub` books as unpacked directory packages.
+            // Deterministically repackage them into standard single-file EPUB ZIP archives so
+            // hashing, deduplication, fast cover extraction, reading, and cloud backup all work cleanly.
+            let packedEPUBData: Data?
+            let hash: String
+            if srcIsDir.boolValue {
+                guard format == .epub else {
+                    return .unsupported(sourceURL: sourceURL)
+                }
+                let data = try PureSwiftZIPExtractor.packEPUBDirectory(at: sourceURL)
+                packedEPUBData = data
+                hash = FileHasher.sha256(of: data)
+            } else {
+                packedEPUBData = nil
+                hash = try FileHasher.sha256(of: sourceURL)
+            }
+
             // 1. Streaming SHA-256 hash & deduplication check
-            let hash = try FileHasher.sha256(of: sourceURL)
             if let existing = try await repository.fetchDocument(sha256: hash) {
                 if existing.isTrashed, let restored = try await restoreDocumentFromTrash(id: existing.id) {
                     if let collectionID {
@@ -87,16 +122,20 @@ public actor LibraryManager {
                 return .duplicate(sourceURL: sourceURL, existing: existing)
             }
 
-            // 2. Copy raw file into Group-organized directory (or default format directory if ungrouped)
+            // 2. Copy/write raw file into Group-organized directory (or default format directory if ungrouped)
             let destDir: URL
             if let collectionID, let groupDir = await physicalDirectory(forCollectionID: collectionID) {
                 destDir = groupDir
             } else {
                 destDir = paths.directory(for: format)
             }
-            try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
             let destURL = renameEngine.uniqueURL(for: sourceURL.lastPathComponent, in: destDir)
-            try FileManager.default.copyItem(at: sourceURL, to: destURL)
+            if let packedEPUBData {
+                try packedEPUBData.write(to: destURL, options: .atomic)
+            } else {
+                try fm.copyItem(at: sourceURL, to: destURL)
+            }
 
             let fileSize = (try? FileManager.default.attributesOfItem(atPath: destURL.path)[.size] as? Int64) ?? 0
             let relPath = paths.relativePath(for: destURL)
@@ -702,6 +741,12 @@ public actor LibraryManager {
         }
     }
 
+    /// Returns true when a directory is actually a document package (e.g. Apple Books unpacked `.epub/` bundle),
+    /// NOT an organizational folder that should be mirrored as a Group.
+    private static func isDocumentPackageDirectory(_ url: URL) -> Bool {
+        DocumentFormat(fileExtension: url.pathExtension) == .epub
+    }
+
     private func planImports(
         from urls: [URL],
         baseCollectionID: String?,
@@ -713,13 +758,56 @@ public actor LibraryManager {
 
         for rawURL in urls {
             let resolvedURL = ((rawURL as NSURL).filePathURL ?? rawURL).resolvingSymlinksInPath().standardizedFileURL
-            let scoped = resolvedURL.startAccessingSecurityScopedResource()
-            defer { if scoped { resolvedURL.stopAccessingSecurityScopedResource() } }
 
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: resolvedURL.path, isDirectory: &isDir) else { continue }
 
-            if isDir.boolValue {
+            // Unpacked `.epub/` packages are single e-books — NEVER treat them as Group folders!
+            if isDir.boolValue && !Self.isDocumentPackageDirectory(resolvedURL) {
+                // Collect directory entries synchronously first (avoid holding NSDirectoryEnumerator across awaits)
+                var discoveredFiles: [(url: URL, relativeFolderParts: [String])] = []
+                if let enumerator = fm.enumerator(
+                    at: resolvedURL,
+                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey],
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) {
+                    let basePath = resolvedURL.path
+                    while let child = enumerator.nextObject() as? URL {
+                        let name = child.lastPathComponent
+                        if name.hasPrefix("._") || name == ".DS_Store" { continue }
+
+                        let targetURL = child.resolvingSymlinksInPath().standardizedFileURL
+                        var childIsDir: ObjCBool = false
+                        guard fm.fileExists(atPath: targetURL.path, isDirectory: &childIsDir) else { continue }
+
+                        if childIsDir.boolValue {
+                            if Self.isDocumentPackageDirectory(targetURL) {
+                                // Stop enumerating internal OEBPS/META-INF contents and import this `.epub/` bundle as one book
+                                enumerator.skipDescendants()
+                            } else {
+                                continue
+                            }
+                        } else {
+                            guard DocumentFormat(fileExtension: targetURL.pathExtension) != nil else { continue }
+                        }
+
+                        let parentPath = child.deletingLastPathComponent().standardizedFileURL.path
+                        let relParts: [String]
+                        if parentPath.hasPrefix(basePath + "/") {
+                            let rel = String(parentPath.dropFirst(basePath.count + 1))
+                            relParts = rel.split(separator: "/").map(String.init).filter { !$0.isEmpty }
+                        } else {
+                            relParts = []
+                        }
+                        discoveredFiles.append((targetURL, relParts))
+                    }
+                }
+
+                // Never create an empty ghost Group when a selected folder has zero supported documents
+                guard !discoveredFiles.isEmpty else { continue }
+
+                discoveredFiles.sort { $0.url.path < $1.url.path }
+
                 let rootFolderCollectionID: String?
                 if mirrorFolderCollections {
                     rootFolderCollectionID = await findOrCreateCollection(
@@ -730,35 +818,6 @@ public actor LibraryManager {
                 } else {
                     rootFolderCollectionID = baseCollectionID
                 }
-
-                // Collect directory entries synchronously first (avoid holding NSDirectoryEnumerator across awaits)
-                var discoveredFiles: [(url: URL, relativeFolderParts: [String])] = []
-                if let enumerator = fm.enumerator(
-                    at: resolvedURL,
-                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
-                ) {
-                    let basePath = resolvedURL.path
-                    while let child = enumerator.nextObject() as? URL {
-                        let name = child.lastPathComponent
-                        if name.hasPrefix("._") || name == ".DS_Store" { continue }
-                        let values = try? child.resourceValues(forKeys: [.isRegularFileKey])
-                        guard values?.isRegularFile == true else { continue }
-                        guard DocumentFormat(fileExtension: child.pathExtension) != nil else { continue }
-
-                        let parentPath = child.deletingLastPathComponent().standardizedFileURL.path
-                        let relParts: [String]
-                        if parentPath.hasPrefix(basePath + "/") {
-                            let rel = String(parentPath.dropFirst(basePath.count + 1))
-                            relParts = rel.split(separator: "/").map(String.init).filter { !$0.isEmpty }
-                        } else {
-                            relParts = []
-                        }
-                        discoveredFiles.append((child.standardizedFileURL, relParts))
-                    }
-                }
-
-                discoveredFiles.sort { $0.url.path < $1.url.path }
 
                 for entry in discoveredFiles {
                     var targetColID = rootFolderCollectionID

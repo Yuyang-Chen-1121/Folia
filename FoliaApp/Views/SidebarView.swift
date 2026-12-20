@@ -1,3 +1,4 @@
+import AppKit
 import FoliaCore
 import SwiftUI
 
@@ -9,6 +10,7 @@ struct SidebarView: View {
     @State private var collectionsExpanded = true
     @State private var isTrashDropTargeted = false
     @State private var isSettingsHovered = false
+    @State private var isUpdateHovered = false
 
     var body: some View {
         @Bindable var state = appState
@@ -22,6 +24,9 @@ struct SidebarView: View {
                         let tint = L10n.smartViewTint(view, palette: palette)
                         let targetSelection = SidebarSelection.smartView(view.id)
                         Button {
+                            appState.activeDeleteScope = .sidebar
+                            appState.selectedCollectionIDs = []
+                            NSApp.keyWindow?.makeFirstResponder(nil)
                             appState.sidebarSelection = targetSelection
                             if view.id == "builtin.gallery" {
                                 appState.isGalleryBrowseMode = true
@@ -73,6 +78,9 @@ struct SidebarView: View {
                 // Trash placed directly above Groups for effortless drag-to-trash
                 Section {
                     Button {
+                        appState.activeDeleteScope = .sidebar
+                        appState.selectedCollectionIDs = []
+                        NSApp.keyWindow?.makeFirstResponder(nil)
                         appState.sidebarSelection = .trash
                     } label: {
                         HStack(spacing: 9) {
@@ -118,16 +126,61 @@ struct SidebarView: View {
                     }
                 }
 
-                // Unified Groups & Color Tags
+                // Unified Groups & Color Tags (supports ⌘+Click / ⇧+Click multi-select & batch delete)
                 Section(isExpanded: $collectionsExpanded) {
                     let tree = CollectionTreeNode.buildTree(from: appState.collections)
+                    let orderedIDs = Self.flattenCollectionIDs(tree)
                     if tree.isEmpty {
                         Text(appState.tr("暂无分组", "No Groups"))
                             .font(FoliaType.meta)
                             .foregroundStyle(.tertiary)
                     } else {
+                        if appState.selectedCollectionIDs.count > 1 {
+                            HStack(spacing: 6) {
+                                Text(appState.tr(
+                                    "已选 \(appState.selectedCollectionIDs.count) 个分组",
+                                    "\(appState.selectedCollectionIDs.count) Selected"
+                                ))
+                                .font(FoliaType.badge.monospacedDigit())
+                                .foregroundStyle(palette.accentColor)
+                                .lineLimit(1)
+                                Spacer(minLength: 2)
+                                Button {
+                                    let ids = Array(appState.selectedCollectionIDs)
+                                    Task { await appState.deleteCollections(ids: ids) }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(FoliaHoverIconButtonStyle(accentColor: .red, size: 22, cornerRadius: 6))
+                                .help(appState.tr("批量删除选中分组 (⌫)", "Delete Selected Groups (⌫)"))
+
+                                Button {
+                                    if case let .collection(active) = appState.sidebarSelection {
+                                        appState.selectedCollectionIDs = [active]
+                                    } else {
+                                        appState.selectedCollectionIDs = []
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(FoliaHoverIconButtonStyle(accentColor: palette.accentColor, size: 20, cornerRadius: 5))
+                                .help(appState.tr("取消多选", "Clear Selection"))
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(
+                                palette.accentColor.opacity(isDark ? 0.16 : 0.10),
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            )
+                            .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
+                        }
+
                         ForEach(tree) { node in
-                            CollectionTreeRow(node: node)
+                            CollectionTreeRow(node: node, orderedCollectionIDs: orderedIDs)
                         }
                     }
                 } header: {
@@ -153,37 +206,41 @@ struct SidebarView: View {
 
             FoliaHairlineDivider(isDark: isDark)
 
-            // Fixed bottom tactile Liquid Glass Settings button (clean, no shortcut text)
-            Button {
-                openWindow(id: "folia-settings")
-            } label: {
-                HStack(spacing: 9) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(palette.secondaryAccentColor)
-                    Text(appState.tr("设置", "Settings"))
-                        .font(FoliaType.control)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8.5)
-                .background(
-                    FoliaGlassPillSurface(
-                        palette: palette,
-                        isDark: isDark,
-                        isActive: false,
-                        isHovered: isSettingsHovered,
-                        cornerRadius: 10
+            // Fixed bottom tactile Liquid Glass Settings button + compact Auto-Update indicator button
+            HStack(spacing: 7) {
+                Button {
+                    openWindow(id: "folia-settings")
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(palette.secondaryAccentColor)
+                        Text(appState.tr("设置", "Settings"))
+                            .font(FoliaType.control)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(
+                        FoliaGlassPillSurface(
+                            palette: palette,
+                            isDark: isDark,
+                            isActive: false,
+                            isHovered: isSettingsHovered,
+                            cornerRadius: 10
+                        )
                     )
-                )
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FoliaTactileButtonStyle())
+                .onHover { isSettingsHovered = $0 }
+                .help(appState.tr("设置", "Settings"))
+
+                sidebarUpdateButton(palette: palette, isDark: isDark)
             }
-            .buttonStyle(FoliaTactileButtonStyle())
-            .onHover { isSettingsHovered = $0 }
-            .help(appState.tr("设置", "Settings"))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
         }
         .background {
             if appState.settings.themeSkinEnabled {
@@ -233,6 +290,123 @@ struct SidebarView: View {
         }
     }
 
+    @ViewBuilder
+    private func sidebarUpdateButton(palette: FoliaThemePalette, isDark: Bool) -> some View {
+        let hasUpdate = appState.updateState.availableRelease != nil
+        let isBusy = appState.updateState.isBusy
+
+        Button {
+            switch appState.updateState {
+            case .updateAvailable:
+                Task { await appState.installAvailableUpdate() }
+            case .idle, .upToDate:
+                Task { await appState.checkForUpdates(userInitiated: true) }
+            case .checking, .downloading, .installing:
+                break
+            }
+        } label: {
+            ZStack {
+                switch appState.updateState {
+                case .idle, .upToDate:
+                    Image(systemName: "circle")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                case .checking, .installing:
+                    ProgressView()
+                        .controlSize(.mini)
+                        .scaleEffect(0.85)
+                case .updateAvailable:
+                    Image(systemName: "arrow.clockwise.circle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(palette.accentColor)
+                case let .downloading(progress, _):
+                    ZStack {
+                        Circle()
+                            .stroke(palette.accentColor.opacity(0.22), lineWidth: 2)
+                            .frame(width: 15, height: 15)
+                        Circle()
+                            .trim(from: 0, to: max(0.08, progress))
+                            .stroke(palette.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: 15, height: 15)
+                    }
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(
+                FoliaGlassPillSurface(
+                    palette: palette,
+                    isDark: isDark,
+                    isActive: hasUpdate,
+                    isHovered: isUpdateHovered,
+                    cornerRadius: 10
+                )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FoliaTactileButtonStyle())
+        .disabled(isBusy)
+        .onHover { isUpdateHovered = $0 }
+        .help(updateButtonTooltip)
+        .contextMenu {
+            Button(appState.tr("立即检查更新", "Check for Updates")) {
+                Task { await appState.checkForUpdates(userInitiated: true) }
+            }
+            .disabled(isBusy)
+
+            if let release = appState.updateState.availableRelease {
+                Divider()
+                Button(appState.tr("安装 V\(release.version) 并重启", "Install V\(release.version) & Relaunch")) {
+                    Task { await appState.installAvailableUpdate() }
+                }
+                .disabled(isBusy)
+
+                Button(appState.tr("在浏览器打开发布页…", "View Release on GitHub…")) {
+                    NSWorkspace.shared.open(release.htmlURL)
+                }
+            }
+        }
+    }
+
+    private var updateButtonTooltip: String {
+        switch appState.updateState {
+        case .idle, .upToDate:
+            return appState.tr(
+                "检查更新（当前 V\(FoliaUpdateService.currentAppVersion)）",
+                "Check for Updates (V\(FoliaUpdateService.currentAppVersion))"
+            )
+        case .checking:
+            return appState.tr("正在检查更新…", "Checking for updates…")
+        case let .updateAvailable(release):
+            return appState.tr(
+                "发现新版本 V\(release.version)，点击自动更新",
+                "Update V\(release.version) available — Click to update"
+            )
+        case let .downloading(progress, release):
+            let pct = Int((progress * 100).rounded())
+            return appState.tr(
+                "正在下载 V\(release.version)… \(pct)%",
+                "Downloading V\(release.version)… \(pct)%"
+            )
+        case let .installing(release):
+            return appState.tr(
+                "正在安装 V\(release.version) 并重启…",
+                "Installing V\(release.version) & relaunching…"
+            )
+        }
+    }
+
+    static func flattenCollectionIDs(_ nodes: [CollectionTreeNode]) -> [String] {
+        var result: [String] = []
+        for node in nodes {
+            result.append(node.collection.id)
+            if !node.children.isEmpty {
+                result.append(contentsOf: flattenCollectionIDs(node.children))
+            }
+        }
+        return result
+    }
+
     static func extractDraggedDocIDs(from items: [String]) -> [String] {
         var result: [String] = []
         for raw in items {
@@ -254,6 +428,7 @@ struct SidebarView: View {
 private struct CollectionTreeRow: View {
     @Environment(AppState.self) private var appState
     let node: CollectionTreeNode
+    let orderedCollectionIDs: [String]
     @State private var isExpanded = true
     @State private var addingSubCollection = false
     @State private var renamingCollection = false
@@ -262,13 +437,17 @@ private struct CollectionTreeRow: View {
     @State private var renameDraft = ""
     @State private var isDropTargeted = false
 
+    private var isMultiSelected: Bool {
+        appState.selectedCollectionIDs.count > 1 && appState.selectedCollectionIDs.contains(node.collection.id)
+    }
+
     var body: some View {
         if node.children.isEmpty {
             rowLabel
         } else {
             DisclosureGroup(isExpanded: $isExpanded) {
                 ForEach(node.children) { child in
-                    CollectionTreeRow(node: child)
+                    CollectionTreeRow(node: child, orderedCollectionIDs: orderedCollectionIDs)
                 }
             } label: {
                 rowLabel
@@ -278,7 +457,13 @@ private struct CollectionTreeRow: View {
 
     private var rowLabel: some View {
         Button {
-            appState.sidebarSelection = .collection(node.collection.id)
+            let mods = NSEvent.modifierFlags
+            appState.handleCollectionClick(
+                node.collection,
+                orderedIDs: orderedCollectionIDs,
+                isCommandPressed: mods.contains(.command),
+                isShiftPressed: mods.contains(.shift)
+            )
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: "folder.fill")
@@ -290,20 +475,32 @@ private struct CollectionTreeRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if isMultiSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(appState.theme.accentColor)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
-        .buttonStyle(FoliaHoverRowButtonStyle(cornerRadius: 7, accentColor: appState.theme.accentColor, isSelected: false))
+        .buttonStyle(FoliaHoverRowButtonStyle(cornerRadius: 7, accentColor: appState.theme.accentColor, isSelected: isMultiSelected))
         .background(
-            isDropTargeted ? appState.theme.accentColor.opacity(0.18) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6)
+            isDropTargeted
+                ? appState.theme.accentColor.opacity(0.18)
+                : (isMultiSelected ? appState.theme.accentColor.opacity(0.14) : Color.clear),
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(isDropTargeted ? appState.theme.accentColor : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(
+                    isDropTargeted
+                        ? appState.theme.accentColor
+                        : (isMultiSelected ? appState.theme.accentColor.opacity(0.55) : Color.clear),
+                    lineWidth: 1
+                )
         )
         .tag(SidebarSelection.collection(node.collection.id))
         .dropDestination(for: String.self) { items, _ in
@@ -324,19 +521,35 @@ private struct CollectionTreeRow: View {
             isDropTargeted = targeted
         }
         .contextMenu {
-            Button(appState.tr("新建子分组…", "New Subgroup…")) {
-                addingSubCollection = true
-            }
-            Button(appState.tr("重命名分组…", "Rename Group…")) {
-                renameDraft = node.collection.name
-                renamingCollection = true
-            }
-            Button(appState.tr("标记颜色…", "Tag Color…")) {
-                pickingColor = true
-            }
-            Divider()
-            Button(appState.tr("删除分组", "Delete Group"), role: .destructive) {
-                Task { await appState.deleteCollection(id: node.collection.id) }
+            if isMultiSelected {
+                let ids = Array(appState.selectedCollectionIDs)
+                Button(role: .destructive) {
+                    Task { await appState.deleteCollections(ids: ids) }
+                } label: {
+                    Label(
+                        appState.tr("删除选中的 \(ids.count) 个分组", "Delete \(ids.count) Selected Groups"),
+                        systemImage: "trash"
+                    )
+                }
+                Divider()
+                Button(appState.tr("取消多选", "Clear Selection")) {
+                    appState.selectedCollectionIDs = [node.collection.id]
+                }
+            } else {
+                Button(appState.tr("新建子分组…", "New Subgroup…")) {
+                    addingSubCollection = true
+                }
+                Button(appState.tr("重命名分组…", "Rename Group…")) {
+                    renameDraft = node.collection.name
+                    renamingCollection = true
+                }
+                Button(appState.tr("标记颜色…", "Tag Color…")) {
+                    pickingColor = true
+                }
+                Divider()
+                Button(appState.tr("删除分组", "Delete Group"), role: .destructive) {
+                    Task { await appState.deleteCollection(id: node.collection.id) }
+                }
             }
         }
         .popover(isPresented: $pickingColor, arrowEdge: .trailing) {

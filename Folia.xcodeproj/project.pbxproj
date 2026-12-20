@@ -29,6 +29,7 @@
 		F00100130000000000000013 /* ThemeAndLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200170000000000000017 /* ThemeAndLocalization.swift */; };
 		F00100150000000000000015 /* BookshelfGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200190000000000000019 /* BookshelfGalleryView.swift */; };
 		F00100160000000000000016 /* AboutAndHelpViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002001A000000000000001A /* AboutAndHelpViews.swift */; };
+		F00100170000000000000017 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002001B000000000000001B /* AppUpdater.swift */; };
 		F00100210000000000000021 /* FoliaCore in Frameworks */ = {isa = PBXBuildFile; productRef = F00900010000000000000001 /* FoliaCore */; };
 		F00100220000000000000022 /* FoliaStorage in Frameworks */ = {isa = PBXBuildFile; productRef = F00900020000000000000002 /* FoliaStorage */; };
 		F00100230000000000000023 /* FoliaMetadata in Frameworks */ = {isa = PBXBuildFile; productRef = F00900030000000000000003 /* FoliaMetadata */; };
@@ -88,6 +89,7 @@
 		F00200180000000000000018 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		F00200190000000000000019 /* BookshelfGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookshelfGalleryView.swift; sourceTree = "<group>"; };
 		F002001A000000000000001A /* AboutAndHelpViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutAndHelpViews.swift; sourceTree = "<group>"; };
+		F002001B000000000000001B /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +139,7 @@
 			isa = PBXGroup;
 			children = (
 				F00200010000000000000001 /* AppState.swift */,
+				F002001B000000000000001B /* AppUpdater.swift */,
 				F00200020000000000000002 /* FoliaApp.swift */,
 				F00200030000000000000003 /* FoliaAppIntents.swift */,
 				F00200170000000000000017 /* ThemeAndLocalization.swift */,
@@ -299,6 +302,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F00100010000000000000001 /* AppState.swift in Sources */,
+				F00100170000000000000017 /* AppUpdater.swift in Sources */,
 				F00100020000000000000002 /* FoliaApp.swift in Sources */,
 				F00100030000000000000003 /* FoliaAppIntents.swift in Sources */,
 				F00100130000000000000013 /* ThemeAndLocalization.swift in Sources */,

@@ -327,6 +327,50 @@ public enum PureSwiftZIPExtractor {
         return archive
     }
 
+    /// Deterministically packs an unpacked macOS/Apple Books `.epub/` directory bundle
+    /// into a standard single-file EPUB ZIP archive (with `mimetype` stored first per OCF spec).
+    public static func packEPUBDirectory(at directoryURL: URL) throws -> Data {
+        let fm = FileManager.default
+        let baseURL = directoryURL.resolvingSymlinksInPath().standardizedFileURL
+        let basePath = baseURL.path
+
+        var entries: [(path: String, data: Data)] = []
+        var mimetypeData: Data?
+
+        if let enumerator = fm.enumerator(
+            at: baseURL,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            while let child = enumerator.nextObject() as? URL {
+                let name = child.lastPathComponent
+                if name == ".DS_Store" || name.hasPrefix("._") { continue }
+                let resolved = child.resolvingSymlinksInPath().standardizedFileURL
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: resolved.path, isDirectory: &isDir), !isDir.boolValue else { continue }
+
+                let fullPath = child.standardizedFileURL.path
+                guard fullPath.hasPrefix(basePath + "/") else { continue }
+                let relPath = String(fullPath.dropFirst(basePath.count + 1))
+                guard !relPath.isEmpty, !relPath.contains("..") else { continue }
+                if relPath.hasPrefix("__MACOSX/") { continue }
+
+                let fileData = try Data(contentsOf: resolved)
+                if relPath == "mimetype" {
+                    mimetypeData = fileData
+                } else {
+                    entries.append((relPath, fileData))
+                }
+            }
+        }
+
+        entries.sort { $0.path < $1.path }
+        let finalMimetype = mimetypeData ?? Data("application/epub+zip".utf8)
+        var ordered: [(path: String, data: Data)] = [("mimetype", finalMimetype)]
+        ordered.append(contentsOf: entries)
+        return createStoredZIP(entries: ordered)
+    }
+
     private static func inflateRawDeflate(_ compressed: Data, expectedSize: Int) throws -> Data {
         if expectedSize == 0 { return Data() }
         var bufferSize = max(expectedSize + 64, 4096)
@@ -385,17 +429,21 @@ public enum PureSwiftZIPExtractor {
         data.append(UInt8((v >> 24) & 0xFF))
     }
 
+    private static let crc32Table: [UInt32] = {
+        (0..<256).map { i -> UInt32 in
+            var c = UInt32(i)
+            for _ in 0..<8 {
+                c = (c & 1) != 0 ? (0xEDB8_8320 ^ (c >> 1)) : (c >> 1)
+            }
+            return c
+        }
+    }()
+
     private static func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xFFFF_FFFF
         for byte in data {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                if (crc & 1) != 0 {
-                    crc = (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >>= 1
-                }
-            }
+            let idx = Int((crc ^ UInt32(byte)) & 0xFF)
+            crc = crc32Table[idx] ^ (crc >> 8)
         }
         return crc ^ 0xFFFF_FFFF
     }
@@ -403,8 +451,12 @@ public enum PureSwiftZIPExtractor {
 
 public enum EPUBEngine {
     /// Ultra-fast (~2–4ms) in-memory EPUB cover & metadata extractor for the Bookshelf Gallery.
-    /// Inflates ONLY container.xml, OPF, cover image, and (if needed) one opening chapter — ZERO full unzip!
+    /// Supports both standard single-file `.epub` ZIPs and unpacked macOS `.epub/` directory packages.
     public static func extractQuickShelfMetadata(epubURL: URL) -> QuickBookShelfMetadata? {
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: epubURL.path, isDirectory: &isDir), isDir.boolValue {
+            return extractQuickShelfMetadataFromDirectory(epubURL)
+        }
         guard let zipData = try? Data(contentsOf: epubURL, options: .mappedIfSafe) else { return nil }
         let entries = PureSwiftZIPExtractor.indexEntries(in: zipData)
         guard !entries.isEmpty else { return nil }
@@ -498,6 +550,48 @@ public enum EPUBEngine {
         )
     }
 
+    private static func extractQuickShelfMetadataFromDirectory(_ dirURL: URL) -> QuickBookShelfMetadata? {
+        let fm = FileManager.default
+        let containerURL = dirURL.appendingPathComponent("META-INF/container.xml")
+        let opfRelPath: String
+        if let containerData = try? Data(contentsOf: containerURL),
+           let parsed = parseContainerOPFPath(containerData) {
+            opfRelPath = parsed
+        } else if let enumerator = fm.enumerator(at: dirURL, includingPropertiesForKeys: nil),
+                  let found = enumerator.compactMap({ $0 as? URL }).first(where: { $0.pathExtension.lowercased() == "opf" }) {
+            opfRelPath = String(found.path.dropFirst(dirURL.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        } else {
+            return nil
+        }
+
+        let opfURL = dirURL.appendingPathComponent(opfRelPath)
+        guard let opfData = try? Data(contentsOf: opfURL) else { return nil }
+        let opfDirURL = opfURL.deletingLastPathComponent()
+
+        let opfParser = OPFParser()
+        let xml = XMLParser(data: opfData)
+        xml.delegate = opfParser
+        xml.parse()
+
+        var coverData: Data?
+        if let coverHref = opfParser.coverHref ?? opfParser.fallbackCoverHref {
+            let clean = coverHref.removingPercentEncoding ?? coverHref
+            let url = opfDirURL.appendingPathComponent(clean)
+            coverData = try? Data(contentsOf: url)
+        }
+
+        let description = opfParser.bookDescription.map { stripHTML($0) }.flatMap { $0.count >= 12 ? $0 : nil }
+        return QuickBookShelfMetadata(
+            title: opfParser.title,
+            authors: opfParser.authors,
+            publisher: opfParser.publisher,
+            description: description,
+            subjects: opfParser.subjects,
+            chapterCount: opfParser.spineItemIDs.count,
+            coverImageData: coverData
+        )
+    }
+
     public static func prepareBook(epubURL: URL, sha256: String, cacheRoot: URL) throws -> EPUBPackage {
         let targetDir = cacheRoot.appendingPathComponent(sha256, isDirectory: true)
         let manifestCache = targetDir.appendingPathComponent(".folia_epub_package_v2.json")
@@ -508,7 +602,16 @@ public enum EPUBEngine {
             return cached
         }
 
-        try PureSwiftZIPExtractor.extract(zipURL: epubURL, to: targetDir)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: epubURL.path, isDirectory: &isDir), isDir.boolValue {
+            if FileManager.default.fileExists(atPath: targetDir.path) {
+                try? FileManager.default.removeItem(at: targetDir)
+            }
+            try FileManager.default.createDirectory(at: targetDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: epubURL, to: targetDir)
+        } else {
+            try PureSwiftZIPExtractor.extract(zipURL: epubURL, to: targetDir)
+        }
 
         let containerURL = targetDir.appendingPathComponent("META-INF/container.xml")
         let containerData = try Data(contentsOf: containerURL)

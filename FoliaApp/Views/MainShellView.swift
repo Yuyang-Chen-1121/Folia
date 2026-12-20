@@ -1,6 +1,8 @@
+import AppKit
 import FoliaCore
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 struct MainShellView: View {
     @Environment(AppState.self) private var appState
@@ -11,6 +13,7 @@ struct MainShellView: View {
     @State private var isWindowDropTargeted = false
     @State private var rootWindowFrame: CGRect = .zero
     @State private var inspectorWidth: CGFloat = 328
+    @State private var deleteKeyMonitor: Any?
 
     var body: some View {
         @Bindable var state = appState
@@ -266,7 +269,79 @@ struct MainShellView: View {
             NewCollectionSheet()
                 .environment(appState)
         }
+        .alert(
+            appState.tr("永久删除选中文档？", "Delete Selected Permanently?"),
+            isPresented: Binding(
+                get: { appState.pendingPermanentDeleteDocIDs != nil },
+                set: { if !$0 { appState.pendingPermanentDeleteDocIDs = nil } }
+            )
+        ) {
+            Button(appState.tr("取消", "Cancel"), role: .cancel) {
+                appState.pendingPermanentDeleteDocIDs = nil
+            }
+            Button(appState.tr("永久删除", "Delete Permanently"), role: .destructive) {
+                let ids = appState.pendingPermanentDeleteDocIDs ?? []
+                appState.pendingPermanentDeleteDocIDs = nil
+                Task { await appState.permanentlyDeleteDocuments(ids) }
+            }
+        } message: {
+            let count = appState.pendingPermanentDeleteDocIDs?.count ?? 0
+            Text(appState.tr(
+                "已选中的 \(count) 篇文档将从 Folia 中永久移除，原文件会移至系统废纸篓。",
+                "\(count) selected document(s) will be permanently removed from Folia."
+            ))
+        }
+        .onAppear {
+            installDeleteKeyMonitor()
+        }
+        .onDisappear {
+            if let monitor = deleteKeyMonitor {
+                NSEvent.removeMonitor(monitor)
+                deleteKeyMonitor = nil
+            }
+        }
         .environment(\.foliaWindowFrame, rootWindowFrame)
+    }
+
+    private func installDeleteKeyMonitor() {
+        guard deleteKeyMonitor == nil else { return }
+        deleteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak appState] event in
+            guard let appState else { return event }
+            // Support Backspace (51) & Forward Delete (117), bare or with Command (⌘⌫)
+            guard event.keyCode == 51 || event.keyCode == 117 else { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard mods.isEmpty || mods == .command else { return event }
+
+            // Only act on the main Folia workspace window when no modal/sheet/overlay is open
+            guard let win = event.window,
+                  win.attachedSheet == nil,
+                  !(win is NSPanel),
+                  win.title == "Folia",
+                  !appState.isCommandPalettePresented,
+                  !appState.isGlobalSearchPresented,
+                  !appState.isNewSmartViewPresented,
+                  !appState.isNewCollectionPresented,
+                  appState.pendingPermanentDeleteDocIDs == nil
+            else {
+                return event
+            }
+
+            // Never hijack Delete while user is editing text, web views, or deleting a selected PDF canvas annotation
+            if let responder = win.firstResponder {
+                if responder is NSText || responder is NSTextView || responder is NSTextField || responder is WKWebView {
+                    return event
+                }
+                if let pdfOwner = responder as? FoliaPDFAnnotationOwner, pdfOwner.hasSelectedPDFAnnotation {
+                    return event
+                }
+                let className = NSStringFromClass(type(of: responder))
+                if className.contains("Text") || className.contains("Field") || className.contains("WKContent") || className.contains("Editor") || className.contains("PDF") {
+                    return event
+                }
+            }
+
+            return appState.performContextualDelete() ? nil : event
+        }
     }
 }
 

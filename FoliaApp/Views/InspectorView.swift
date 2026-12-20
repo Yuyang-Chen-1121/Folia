@@ -616,6 +616,7 @@ private struct AnnotationsInspectorTab: View {
         } else {
             List {
                 ForEach(appState.selectedAnnotations) { ann in
+                    let isAnnSelected = appState.selectedAnnotationID == ann.id
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             RoundedRectangle(cornerRadius: 2)
@@ -652,10 +653,21 @@ private struct AnnotationsInspectorTab: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
+                    .background(
+                        isAnnSelected ? appState.theme.accentColor.opacity(0.12) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(isAnnSelected ? appState.theme.accentColor.opacity(0.55) : Color.clear, lineWidth: 1)
+                    )
                     .foliaInteractiveRow(cornerRadius: 8, tint: appState.theme.accentColor)
                     .listRowBackground(Color.clear)
                     .contentShape(Rectangle())
                     .onTapGesture {
+                        appState.selectedAnnotationID = ann.id
+                        appState.activeDeleteScope = .annotations
+                        NSApp.keyWindow?.makeFirstResponder(nil)
                         appState.pendingJumpTarget = JumpTarget(documentID: document.id, pageIndex: ann.pageIndex)
                     }
                 }

@@ -20,7 +20,7 @@ struct AboutFoliaView: View {
         VStack(spacing: 16) {
             Spacer(minLength: 10)
 
-            Image(nsImage: NSApp.applicationIconImage)
+            Image("FoliaBrandIcon")
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 88, height: 88)
@@ -193,7 +193,7 @@ struct FoliaHelpView: View {
         VStack(spacing: 0) {
             // Seamless Liquid Glass Help Header Bar
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image("FoliaBrandIcon")
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 24, height: 24)
@@ -374,6 +374,7 @@ struct FoliaHelpView: View {
             ("⌘N", "新建 Markdown 笔记", "New Markdown Note"),
             ("⇧⌘N", "新建关联笔记", "New Linked Note"),
             ("⌘S", "保存当前文档", "Save Active Document"),
+            ("⌫ / Delete", "删除选中文档、分组或批注", "Delete Selected Item(s)"),
             ("⇧⌘F", "全局全文检索", "Global Full-Text Search"),
             ("⌘K", "命令面板", "Command Palette"),
             ("⌘\\", "切换侧边栏", "Toggle Sidebar"),

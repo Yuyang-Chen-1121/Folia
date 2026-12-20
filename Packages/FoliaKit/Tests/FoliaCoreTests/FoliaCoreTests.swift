@@ -103,4 +103,57 @@ final class FoliaCoreTests: XCTestCase {
         let legacyAmbient = try JSONDecoder().decode(AppThemeMode.self, from: Data("\"ambient\"".utf8))
         XCTAssertEqual(legacyAmbient, .multicolor)
     }
+
+    func testReleaseVersionComparisonAndGitHubPayloadParsing() throws {
+        XCTAssertTrue(ReleaseVersionComparator.isNewer("v1.0.1", than: "1.0.0"))
+        XCTAssertTrue(ReleaseVersionComparator.isNewer("1.10.0", than: "1.2.9"))
+        XCTAssertTrue(ReleaseVersionComparator.isNewer("2.0.0", than: "1.9.9"))
+        XCTAssertFalse(ReleaseVersionComparator.isNewer("v1.0.0", than: "1.0.0"))
+        XCTAssertFalse(ReleaseVersionComparator.isNewer("v0.9.9", than: "1.0.0"))
+        XCTAssertTrue(ReleaseVersionComparator.isNewer("1.0.1", than: "1.0.1-beta.1"))
+
+        let json = """
+        {
+          "tag_name": "v1.0.1",
+          "name": "Folia v1.0.1",
+          "body": "Bug fixes and auto-updater.",
+          "html_url": "https://github.com/Yuyang-Chen-1121/Folia/releases/tag/v1.0.1",
+          "published_at": "2026-12-21T00:00:00Z",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "Folia-1.0.1-macOS-universal.dmg",
+              "size": 9500000,
+              "browser_download_url": "https://example.com/Folia-1.0.1-macOS-universal.dmg"
+            },
+            {
+              "name": "Folia-1.0.1-macOS-universal.zip",
+              "size": 9100000,
+              "browser_download_url": "https://example.com/Folia-1.0.1-macOS-universal.zip"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "size": 196,
+              "browser_download_url": "https://example.com/SHA256SUMS.txt"
+            }
+          ]
+        }
+        """
+        let parsed = try XCTUnwrap(GitHubReleaseParser.parse(data: Data(json.utf8)))
+        XCTAssertEqual(parsed.version, "1.0.1")
+        // Prefers Universal ZIP over DMG for zero-mount in-place extraction
+        XCTAssertEqual(parsed.downloadAssetName, "Folia-1.0.1-macOS-universal.zip")
+        XCTAssertNotNil(parsed.checksumsURL)
+
+        let sums = """
+        8281b3ff1f2ca9673903d90fc0d3607a42659369de4a82dae986ec62b4b1bf12  Folia-1.0.1-macOS-universal.zip
+        059be67150aee3a5e5b1047377213bb2c19bfdc57bab034c74f8d2af03b6d7bb  Folia-1.0.1-macOS-universal.dmg
+        """
+        XCTAssertEqual(
+            SHA256SumsParser.expectedDigest(for: "Folia-1.0.1-macOS-universal.zip", in: sums),
+            "8281b3ff1f2ca9673903d90fc0d3607a42659369de4a82dae986ec62b4b1bf12"
+        )
+        XCTAssertNil(SHA256SumsParser.expectedDigest(for: "missing.zip", in: sums))
+    }
 }
