@@ -1,0 +1,30 @@
+# macOS & ExFAT AppleDouble metadata
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift Package Manager & Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.xcuserstate
+build/
+dist/
+
+# Local test databases & secrets
+*.sqlite-wal
+*.sqlite-shm
+.env
+credentials.json
+
+#internal doc
+Doc/

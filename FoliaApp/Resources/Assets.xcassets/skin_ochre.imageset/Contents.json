@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "skin_ochre.jpg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

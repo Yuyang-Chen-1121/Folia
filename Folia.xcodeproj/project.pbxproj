@@ -1,0 +1,590 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		F00100010000000000000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200010000000000000001 /* AppState.swift */; };
+		F00100020000000000000002 /* FoliaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200020000000000000002 /* FoliaApp.swift */; };
+		F00100030000000000000003 /* FoliaAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200030000000000000003 /* FoliaAppIntents.swift */; };
+		F00100040000000000000004 /* MainShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200040000000000000004 /* MainShellView.swift */; };
+		F00100050000000000000005 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200050000000000000005 /* SidebarView.swift */; };
+		F00100060000000000000006 /* DocumentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200060000000000000006 /* DocumentListView.swift */; };
+		F00100070000000000000007 /* WorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200070000000000000007 /* WorkspaceView.swift */; };
+		F00100080000000000000008 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200080000000000000008 /* InspectorView.swift */; };
+		F00100090000000000000009 /* CommandPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200090000000000000009 /* CommandPaletteView.swift */; };
+		F001000A000000000000000A /* GlobalSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000A000000000000000A /* GlobalSearchView.swift */; };
+		F001000B000000000000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000B000000000000000B /* SettingsView.swift */; };
+		F001000C000000000000000C /* PDFReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000C000000000000000C /* PDFReaderView.swift */; };
+		F001000D000000000000000D /* MarkdownEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000D000000000000000D /* MarkdownEditorView.swift */; };
+		F001000E000000000000000E /* PlainTextEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000E000000000000000E /* PlainTextEditorView.swift */; };
+		F001000F000000000000000F /* EPUBReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002000F000000000000000F /* EPUBReaderView.swift */; };
+		F00100100000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F00200100000000000000010 /* Assets.xcassets */; };
+		F00100140000000000000014 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = F00200180000000000000018 /* AppIcon.icon */; };
+		F00100110000000000000011 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200130000000000000013 /* ShareViewController.swift */; };
+		F00100120000000000000012 /* FoliaShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F00200160000000000000016 /* FoliaShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F00100130000000000000013 /* ThemeAndLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200170000000000000017 /* ThemeAndLocalization.swift */; };
+		F00100150000000000000015 /* BookshelfGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00200190000000000000019 /* BookshelfGalleryView.swift */; };
+		F00100160000000000000016 /* AboutAndHelpViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F002001A000000000000001A /* AboutAndHelpViews.swift */; };
+		F00100210000000000000021 /* FoliaCore in Frameworks */ = {isa = PBXBuildFile; productRef = F00900010000000000000001 /* FoliaCore */; };
+		F00100220000000000000022 /* FoliaStorage in Frameworks */ = {isa = PBXBuildFile; productRef = F00900020000000000000002 /* FoliaStorage */; };
+		F00100230000000000000023 /* FoliaMetadata in Frameworks */ = {isa = PBXBuildFile; productRef = F00900030000000000000003 /* FoliaMetadata */; };
+		F00100240000000000000024 /* FoliaReader in Frameworks */ = {isa = PBXBuildFile; productRef = F00900040000000000000004 /* FoliaReader */; };
+		F00100250000000000000025 /* FoliaLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = F00900050000000000000005 /* FoliaLibrary */; };
+		F00100260000000000000026 /* FoliaSync in Frameworks */ = {isa = PBXBuildFile; productRef = F00900060000000000000006 /* FoliaSync */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F00A00010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F00800010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F00500020000000000000002;
+			remoteInfo = FoliaShareExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		F00400040000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				F00100120000000000000012 /* FoliaShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		F00200010000000000000001 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		F00200020000000000000002 /* FoliaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoliaApp.swift; sourceTree = "<group>"; };
+		F00200030000000000000003 /* FoliaAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoliaAppIntents.swift; sourceTree = "<group>"; };
+		F00200040000000000000004 /* MainShellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainShellView.swift; sourceTree = "<group>"; };
+		F00200050000000000000005 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		F00200060000000000000006 /* DocumentListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentListView.swift; sourceTree = "<group>"; };
+		F00200070000000000000007 /* WorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceView.swift; sourceTree = "<group>"; };
+		F00200080000000000000008 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		F00200090000000000000009 /* CommandPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteView.swift; sourceTree = "<group>"; };
+		F002000A000000000000000A /* GlobalSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalSearchView.swift; sourceTree = "<group>"; };
+		F002000B000000000000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F002000C000000000000000C /* PDFReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFReaderView.swift; sourceTree = "<group>"; };
+		F002000D000000000000000D /* MarkdownEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditorView.swift; sourceTree = "<group>"; };
+		F002000E000000000000000E /* PlainTextEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainTextEditorView.swift; sourceTree = "<group>"; };
+		F002000F000000000000000F /* EPUBReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBReaderView.swift; sourceTree = "<group>"; };
+		F00200100000000000000010 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F00200110000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F00200120000000000000012 /* FoliaApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FoliaApp.entitlements; sourceTree = "<group>"; };
+		F00200130000000000000013 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		F00200140000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F00200150000000000000015 /* Folia.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Folia.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00200160000000000000016 /* FoliaShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FoliaShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00200170000000000000017 /* ThemeAndLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeAndLocalization.swift; sourceTree = "<group>"; };
+		F00200180000000000000018 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		F00200190000000000000019 /* BookshelfGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookshelfGalleryView.swift; sourceTree = "<group>"; };
+		F002001A000000000000001A /* AboutAndHelpViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutAndHelpViews.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F00400020000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00100210000000000000021 /* FoliaCore in Frameworks */,
+				F00100220000000000000022 /* FoliaStorage in Frameworks */,
+				F00100230000000000000023 /* FoliaMetadata in Frameworks */,
+				F00100240000000000000024 /* FoliaReader in Frameworks */,
+				F00100250000000000000025 /* FoliaLibrary in Frameworks */,
+				F00100260000000000000026 /* FoliaSync in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00400060000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		F00300010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				F00300020000000000000002 /* FoliaApp */,
+				F00300070000000000000007 /* FoliaShareExtension */,
+				F00300080000000000000008 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F00300020000000000000002 /* FoliaApp */ = {
+			isa = PBXGroup;
+			children = (
+				F00300030000000000000003 /* App */,
+				F00300040000000000000004 /* Views */,
+				F00300060000000000000006 /* Resources */,
+			);
+			path = FoliaApp;
+			sourceTree = "<group>";
+		};
+		F00300030000000000000003 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				F00200010000000000000001 /* AppState.swift */,
+				F00200020000000000000002 /* FoliaApp.swift */,
+				F00200030000000000000003 /* FoliaAppIntents.swift */,
+				F00200170000000000000017 /* ThemeAndLocalization.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F00300040000000000000004 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F00200040000000000000004 /* MainShellView.swift */,
+				F00200050000000000000005 /* SidebarView.swift */,
+				F00200060000000000000006 /* DocumentListView.swift */,
+				F00200070000000000000007 /* WorkspaceView.swift */,
+				F00200190000000000000019 /* BookshelfGalleryView.swift */,
+				F00200080000000000000008 /* InspectorView.swift */,
+				F00200090000000000000009 /* CommandPaletteView.swift */,
+				F002000A000000000000000A /* GlobalSearchView.swift */,
+				F002000B000000000000000B /* SettingsView.swift */,
+				F002001A000000000000001A /* AboutAndHelpViews.swift */,
+				F00300050000000000000005 /* Readers */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		F00300050000000000000005 /* Readers */ = {
+			isa = PBXGroup;
+			children = (
+				F002000C000000000000000C /* PDFReaderView.swift */,
+				F002000D000000000000000D /* MarkdownEditorView.swift */,
+				F002000E000000000000000E /* PlainTextEditorView.swift */,
+				F002000F000000000000000F /* EPUBReaderView.swift */,
+			);
+			path = Readers;
+			sourceTree = "<group>";
+		};
+		F00300060000000000000006 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				F00200100000000000000010 /* Assets.xcassets */,
+				F00200180000000000000018 /* AppIcon.icon */,
+				F00200110000000000000011 /* Info.plist */,
+				F00200120000000000000012 /* FoliaApp.entitlements */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F00300070000000000000007 /* FoliaShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				F00200130000000000000013 /* ShareViewController.swift */,
+				F00200140000000000000014 /* Info.plist */,
+			);
+			path = FoliaShareExtension;
+			sourceTree = "<group>";
+		};
+		F00300080000000000000008 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F00200150000000000000015 /* Folia.app */,
+				F00200160000000000000016 /* FoliaShareExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F00500010000000000000001 /* Folia */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F00600020000000000000002 /* Build configuration list for PBXNativeTarget "Folia" */;
+			buildPhases = (
+				F00400010000000000000001 /* Sources */,
+				F00400020000000000000002 /* Frameworks */,
+				F00400030000000000000003 /* Resources */,
+				F00400040000000000000004 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F00B00010000000000000001 /* PBXTargetDependency */,
+			);
+			name = Folia;
+			packageProductDependencies = (
+				F00900010000000000000001 /* FoliaCore */,
+				F00900020000000000000002 /* FoliaStorage */,
+				F00900030000000000000003 /* FoliaMetadata */,
+				F00900040000000000000004 /* FoliaReader */,
+				F00900050000000000000005 /* FoliaLibrary */,
+				F00900060000000000000006 /* FoliaSync */,
+			);
+			productName = Folia;
+			productReference = F00200150000000000000015 /* Folia.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F00500020000000000000002 /* FoliaShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F00600030000000000000003 /* Build configuration list for PBXNativeTarget "FoliaShareExtension" */;
+			buildPhases = (
+				F00400050000000000000005 /* Sources */,
+				F00400060000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FoliaShareExtension;
+			productName = FoliaShareExtension;
+			productReference = F00200160000000000000016 /* FoliaShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F00800010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = F00600010000000000000001 /* Build configuration list for PBXProject "Folia" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				zh_CN,
+				Base,
+			);
+			mainGroup = F00300010000000000000001;
+			packageReferences = (
+				F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */,
+			);
+			productRefGroup = F00300080000000000000008 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F00500010000000000000001 /* Folia */,
+				F00500020000000000000002 /* FoliaShareExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F00400030000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00100100000000000000010 /* Assets.xcassets in Resources */,
+				F00100140000000000000014 /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F00400010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00100010000000000000001 /* AppState.swift in Sources */,
+				F00100020000000000000002 /* FoliaApp.swift in Sources */,
+				F00100030000000000000003 /* FoliaAppIntents.swift in Sources */,
+				F00100130000000000000013 /* ThemeAndLocalization.swift in Sources */,
+				F00100040000000000000004 /* MainShellView.swift in Sources */,
+				F00100050000000000000005 /* SidebarView.swift in Sources */,
+				F00100060000000000000006 /* DocumentListView.swift in Sources */,
+				F00100070000000000000007 /* WorkspaceView.swift in Sources */,
+				F00100150000000000000015 /* BookshelfGalleryView.swift in Sources */,
+				F00100080000000000000008 /* InspectorView.swift in Sources */,
+				F00100090000000000000009 /* CommandPaletteView.swift in Sources */,
+				F001000A000000000000000A /* GlobalSearchView.swift in Sources */,
+				F001000B000000000000000B /* SettingsView.swift in Sources */,
+				F00100160000000000000016 /* AboutAndHelpViews.swift in Sources */,
+				F001000C000000000000000C /* PDFReaderView.swift in Sources */,
+				F001000D000000000000000D /* MarkdownEditorView.swift in Sources */,
+				F001000E000000000000000E /* PlainTextEditorView.swift in Sources */,
+				F001000F000000000000000F /* EPUBReaderView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F00400050000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F00100110000000000000011 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F00B00010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F00500020000000000000002 /* FoliaShareExtension */;
+			targetProxy = F00A00010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		F00700010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F00700020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEPLOYMENT_POSTPROCESSING = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				STRIP_INSTALLED_PRODUCT = YES;
+				STRIP_STYLE = "non-global";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F00700030000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = FoliaApp/Resources/FoliaApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = FoliaApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.folia.app;
+				PRODUCT_NAME = Folia;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		F00700040000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = FoliaApp/Resources/FoliaApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = FoliaApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.folia.app;
+				PRODUCT_NAME = Folia;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		F00700050000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				INFOPLIST_FILE = FoliaShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.folia.app.share;
+				PRODUCT_NAME = FoliaShareExtension;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		F00700060000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				INFOPLIST_FILE = FoliaShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.folia.app.share;
+				PRODUCT_NAME = FoliaShareExtension;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		F00600010000000000000001 /* Build configuration list for PBXProject "Folia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00700010000000000000001 /* Debug */,
+				F00700020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F00600020000000000000002 /* Build configuration list for PBXNativeTarget "Folia" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00700030000000000000003 /* Debug */,
+				F00700040000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F00600030000000000000003 /* Build configuration list for PBXNativeTarget "FoliaShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F00700050000000000000005 /* Debug */,
+				F00700060000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FoliaKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F00900010000000000000001 /* FoliaCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaCore;
+		};
+		F00900020000000000000002 /* FoliaStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaStorage;
+		};
+		F00900030000000000000003 /* FoliaMetadata */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaMetadata;
+		};
+		F00900040000000000000004 /* FoliaReader */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaReader;
+		};
+		F00900050000000000000005 /* FoliaLibrary */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaLibrary;
+		};
+		F00900060000000000000006 /* FoliaSync */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F00800020000000000000002 /* XCLocalSwiftPackageReference "Packages/FoliaKit" */;
+			productName = FoliaSync;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = F00800010000000000000001 /* Project object */;
+}
