@@ -200,7 +200,7 @@ struct FoliaHelpView: View {
                 Text(en ? "Folia Help" : "Folia 帮助")
                     .font(FoliaType.sectionHeading)
                 Spacer()
-                Text("V1.0.0")
+                Text("V\(FoliaUpdateService.currentAppVersion)")
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)

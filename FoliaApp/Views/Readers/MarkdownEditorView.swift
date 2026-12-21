@@ -58,6 +58,16 @@ private final class MarkdownScrollSyncBridge {
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: targetY))
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
+
+    func scrollToHeading(slug: String) {
+        guard !slug.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: [slug]),
+              let jsonArr = String(data: data, encoding: .utf8) else { return }
+        previewWebView?.evaluateJavaScript(
+            "window.__foliaScrollToId && window.__foliaScrollToId((\(jsonArr))[0]);",
+            completionHandler: nil
+        )
+    }
 }
 
 struct MarkdownEditorContainerView: View {
@@ -234,6 +244,7 @@ struct MarkdownEditorContainerView: View {
                                     ForEach(headings) { h in
                                         Button {
                                             scrollToOffset = h.characterOffset
+                                            scrollSync.scrollToHeading(slug: MarkdownEngine.headingSlug(from: h.title))
                                         } label: {
                                             Text(h.title)
                                                 .font(.system(size: h.level <= 2 ? 13 : 12.5, weight: h.level == 1 ? .semibold : .regular))
@@ -320,6 +331,7 @@ struct MarkdownEditorContainerView: View {
     private var previewPane: some View {
         MarkdownLivePreviewWebView(
             markdown: text,
+            documentDirectoryURL: fileURL?.deletingLastPathComponent(),
             libraryRootURL: appState.libraryManager?.paths.rootURL,
             theme: appState.theme,
             isDark: appState.resolvedColorScheme == .dark,
@@ -574,8 +586,185 @@ private final class WeakMarkdownScriptHandler: NSObject, WKScriptMessageHandler 
     }
 }
 
+// MARK: - Local Asset URL Scheme Handler (Zero-Sandbox-Failure Relative Image Loading)
+
+@MainActor
+private final class FoliaLocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "folia-asset"
+    var searchRoots: [URL] = []
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              let host = url.host,
+              host.hasPrefix("root"),
+              let rootIndex = Int(host.dropFirst(4)),
+              searchRoots.indices.contains(rootIndex) else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorBadURL))
+            return
+        }
+
+        let rootStd = searchRoots[rootIndex].standardizedFileURL
+        var relPath = url.path
+        while relPath.hasPrefix("/") { relPath.removeFirst() }
+        let resolved = rootStd.appendingPathComponent(relPath).standardizedFileURL
+        guard resolved.path.hasPrefix(rootStd.path + "/") || resolved.path == rootStd.path else {
+            urlSchemeTask.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile))
+            return
+        }
+
+        do {
+            let data = try Data(contentsOf: resolved)
+            let mime = Self.mimeType(forPathExtension: resolved.pathExtension)
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: "HTTP/1.1",
+                headerFields: [
+                    "Content-Type": mime,
+                    "Content-Length": "\(data.count)",
+                    "Cache-Control": "no-cache",
+                ]
+            )!
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+        } catch {
+            urlSchemeTask.didFailWithError(error)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+
+    static func rewriteRelativeMediaURLs(in html: String, searchRoots: [URL]) -> String {
+        guard !searchRoots.isEmpty else { return html }
+        var out = html
+
+        // 1. Rewrite src="..."
+        if let srcRegex = try? NSRegularExpression(pattern: #"\bsrc="([^"]+)""#, options: [.caseInsensitive]) {
+            let ns = out as NSString
+            let matches = srcRegex.matches(in: out, range: NSRange(location: 0, length: ns.length))
+            for m in matches.reversed() {
+                let rawVal = ns.substring(with: m.range(at: 1))
+                if let rewritten = resolveLocalAssetURL(rawVal, searchRoots: searchRoots),
+                   let r = Range(m.range(at: 1), in: out) {
+                    out.replaceSubrange(r, with: rewritten)
+                }
+            }
+        }
+
+        // 2. Rewrite srcset="..."
+        if let srcsetRegex = try? NSRegularExpression(pattern: #"\bsrcset="([^"]+)""#, options: [.caseInsensitive]) {
+            let ns = out as NSString
+            let matches = srcsetRegex.matches(in: out, range: NSRange(location: 0, length: ns.length))
+            for m in matches.reversed() {
+                let rawVal = ns.substring(with: m.range(at: 1))
+                let entries = rawVal.split(separator: ",").map { entry -> String in
+                    let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let parts = trimmed.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
+                    guard let first = parts.first else { return trimmed }
+                    let candidate = String(first)
+                    guard let rewritten = resolveLocalAssetURL(candidate, searchRoots: searchRoots) else {
+                        return trimmed
+                    }
+                    if parts.count > 1 {
+                        return "\(rewritten) \(parts[1])"
+                    }
+                    return rewritten
+                }
+                let joined = entries.joined(separator: ", ")
+                if joined != rawVal, let r = Range(m.range(at: 1), in: out) {
+                    out.replaceSubrange(r, with: joined)
+                }
+            }
+        }
+
+        return out
+    }
+
+    static func resolveLocalFileURL(forRelativePath rawPath: String, searchRoots: [URL]) -> URL? {
+        let decoded = rawPath
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !decoded.isEmpty else { return nil }
+        let lower = decoded.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("data:")
+            || lower.hasPrefix("folia-asset:") || lower.hasPrefix("folia-ref:")
+            || lower.hasPrefix("#") || lower.hasPrefix("mailto:") || lower.hasPrefix("//") {
+            return nil
+        }
+
+        let cleanPath = decoded.components(separatedBy: "#").first?.components(separatedBy: "?").first ?? decoded
+        let unescaped = cleanPath.removingPercentEncoding ?? cleanPath
+
+        for root in searchRoots {
+            let rootStd = root.standardizedFileURL
+            let candidate = rootStd.appendingPathComponent(unescaped).standardizedFileURL
+            guard candidate.path.hasPrefix(rootStd.path + "/") else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private static func resolveLocalAssetURL(_ rawPath: String, searchRoots: [URL]) -> String? {
+        let decoded = rawPath
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !decoded.isEmpty else { return nil }
+        let lower = decoded.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("data:")
+            || lower.hasPrefix("folia-asset:") || lower.hasPrefix("folia-ref:")
+            || lower.hasPrefix("#") || lower.hasPrefix("mailto:") || lower.hasPrefix("//") {
+            return nil
+        }
+
+        let cleanPath = decoded.components(separatedBy: "#").first?.components(separatedBy: "?").first ?? decoded
+        let unescaped = cleanPath.removingPercentEncoding ?? cleanPath
+
+        for (idx, root) in searchRoots.enumerated() {
+            let rootStd = root.standardizedFileURL
+            let candidate = rootStd.appendingPathComponent(unescaped).standardizedFileURL
+            let prefix = rootStd.path.hasSuffix("/") ? rootStd.path : rootStd.path + "/"
+            guard candidate.path.hasPrefix(prefix) else { continue }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), !isDir.boolValue {
+                let relFromRoot = String(candidate.path.dropFirst(prefix.count))
+                let encodedSegments = relFromRoot
+                    .split(separator: "/")
+                    .map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
+                    .joined(separator: "/")
+                return "\(scheme)://root\(idx)/\(encodedSegments)"
+            }
+        }
+        return nil
+    }
+
+    private static func mimeType(forPathExtension ext: String) -> String {
+        switch ext.lowercased() {
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        case "svg": return "image/svg+xml"
+        case "avif": return "image/avif"
+        case "heic": return "image/heic"
+        case "bmp": return "image/bmp"
+        case "ico": return "image/x-icon"
+        case "mp4": return "video/mp4"
+        case "webm": return "video/webm"
+        case "mp3": return "audio/mpeg"
+        case "wav": return "audio/wav"
+        case "pdf": return "application/pdf"
+        default: return "application/octet-stream"
+        }
+    }
+}
+
 private struct MarkdownLivePreviewWebView: NSViewRepresentable {
     let markdown: String
+    let documentDirectoryURL: URL?
     let libraryRootURL: URL?
     let theme: FoliaThemePalette
     let isDark: Bool
@@ -589,9 +778,11 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(WeakMarkdownScriptHandler(delegate: context.coordinator), name: "foliaMdScroll")
+        config.setURLSchemeHandler(context.coordinator.assetHandler, forURLScheme: FoliaLocalAssetSchemeHandler.scheme)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
+        webView.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
         context.coordinator.webView = webView
         scrollSync.previewWebView = webView
         context.coordinator.loadFullDocument(webView: webView, parent: self)
@@ -612,8 +803,10 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: MarkdownLivePreviewWebView
         weak var webView: WKWebView?
+        let assetHandler = FoliaLocalAssetSchemeHandler()
         private var lastMarkdown: String?
         private var lastThemeKey: String?
+        private var lastSearchRootsKey: String?
         private var isPageReady = false
 
         init(parent: MarkdownLivePreviewWebView) {
@@ -622,6 +815,22 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
 
         private func themeKey(for p: MarkdownLivePreviewWebView) -> String {
             "\(p.theme.mode.rawValue)-\(p.isDark)"
+        }
+
+        private func buildSearchRoots(for p: MarkdownLivePreviewWebView) -> [URL] {
+            var roots: [URL] = []
+            if let docDir = p.documentDirectoryURL {
+                roots.append(docDir)
+            }
+            if let libRoot = p.libraryRootURL,
+               !roots.contains(where: { $0.standardizedFileURL.path == libRoot.standardizedFileURL.path }) {
+                roots.append(libRoot)
+            }
+            return roots
+        }
+
+        private func searchRootsKey(for roots: [URL]) -> String {
+            roots.map { $0.standardizedFileURL.path }.joined(separator: "|")
         }
 
         private func themePaletteVars(theme: FoliaThemePalette, isDark: Bool) -> [String: String] {
@@ -642,19 +851,37 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
             ]
         }
 
+        private func renderedBodyHTML(for p: MarkdownLivePreviewWebView, roots: [URL]) -> String {
+            let rawBody = MarkdownEngine.renderPreviewHTMLBody(from: p.markdown)
+            return FoliaLocalAssetSchemeHandler.rewriteRelativeMediaURLs(in: rawBody, searchRoots: roots)
+        }
+
         func loadFullDocument(webView: WKWebView, parent: MarkdownLivePreviewWebView) {
             isPageReady = false
+            let roots = buildSearchRoots(for: parent)
+            assetHandler.searchRoots = roots
+            lastSearchRootsKey = searchRootsKey(for: roots)
             lastMarkdown = parent.markdown
             lastThemeKey = themeKey(for: parent)
-            let bodyHTML = MarkdownEngine.renderPreviewHTMLBody(from: parent.markdown)
+            webView.appearance = NSAppearance(named: parent.isDark ? .darkAqua : .aqua)
+            let bodyHTML = renderedBodyHTML(for: parent, roots: roots)
             let fullHTML = buildShellHTML(bodyHTML: bodyHTML, vars: themePaletteVars(theme: parent.theme, isDark: parent.isDark))
-            webView.loadHTMLString(fullHTML, baseURL: parent.libraryRootURL)
+            webView.loadHTMLString(fullHTML, baseURL: parent.documentDirectoryURL ?? parent.libraryRootURL)
         }
 
         func syncIfNeeded(webView: WKWebView, parent: MarkdownLivePreviewWebView) {
+            let roots = buildSearchRoots(for: parent)
+            let newRootsKey = searchRootsKey(for: roots)
+            let rootsChanged = newRootsKey != lastSearchRootsKey
+            if rootsChanged {
+                assetHandler.searchRoots = roots
+                lastSearchRootsKey = newRootsKey
+            }
+
             let newThemeKey = themeKey(for: parent)
             if newThemeKey != lastThemeKey {
                 lastThemeKey = newThemeKey
+                webView.appearance = NSAppearance(named: parent.isDark ? .darkAqua : .aqua)
                 if isPageReady {
                     // Instant <1ms CSS-variable theme swap (ZERO WebView reload, ZERO white flash!)
                     let vars = themePaletteVars(theme: parent.theme, isDark: parent.isDark)
@@ -668,7 +895,7 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 }
             }
 
-            guard parent.markdown != lastMarkdown else { return }
+            guard parent.markdown != lastMarkdown || rootsChanged else { return }
             lastMarkdown = parent.markdown
 
             if !isPageReady {
@@ -676,7 +903,7 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 return
             }
 
-            let bodyHTML = MarkdownEngine.renderPreviewHTMLBody(from: parent.markdown)
+            let bodyHTML = renderedBodyHTML(for: parent, roots: roots)
             if let encoded = try? JSONSerialization.data(withJSONObject: [bodyHTML]),
                let jsonArr = String(data: encoded, encoding: .utf8) {
                 let js = "document.getElementById('folia-md-body').innerHTML = (\(jsonArr))[0];"
@@ -713,9 +940,26 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if navigationAction.navigationType == .linkActivated,
-               url.scheme == "http" || url.scheme == "https" {
-                NSWorkspace.shared.open(url)
+            if navigationAction.navigationType == .linkActivated {
+                if url.scheme == "http" || url.scheme == "https" || url.scheme == "mailto" {
+                    NSWorkspace.shared.open(url)
+                    decisionHandler(.cancel)
+                    return
+                }
+                if url.isFileURL {
+                    let std = url.standardizedFileURL
+                    if FileManager.default.fileExists(atPath: std.path) {
+                        NSWorkspace.shared.open(std)
+                    } else if let resolved = FoliaLocalAssetSchemeHandler.resolveLocalFileURL(
+                        forRelativePath: url.lastPathComponent,
+                        searchRoots: assetHandler.searchRoots
+                    ) {
+                        NSWorkspace.shared.open(resolved)
+                    }
+                    decisionHandler(.cancel)
+                    return
+                }
+                // Never navigate the Markdown preview WebView away from the active document
                 decisionHandler(.cancel)
                 return
             }
@@ -756,11 +1000,16 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 line-height: 1.75;
                 word-wrap: break-word;
               }
-              #folia-md-body { max-width: 780px; margin: 0 auto; }
-              h1, h2, h3, h4, h5, h6 { font-weight: 650; line-height: 1.3; margin: 1.3em 0 0.55em 0; }
+              #folia-md-body { max-width: 820px; margin: 0 auto; }
+              h1, h2, h3, h4, h5, h6 { font-weight: 650; line-height: 1.3; margin: 1.3em 0 0.55em 0; scroll-margin-top: 18px; }
               h1 { font-size: 1.85em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
               h2 { font-size: 1.45em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
-              h3 { font-size: 1.2em; }
+              h3 { font-size: 1.18em; }
+              [align="center"] { text-align: center; }
+              [align="right"] { text-align: right; }
+              [align="left"] { text-align: left; }
+              [align="center"] > h1, [align="center"] > h2 { border-bottom: none; padding-bottom: 0; margin-top: 0.45em; margin-bottom: 0.35em; }
+              [align="center"] > table { margin-left: auto; margin-right: auto; }
               p { margin: 0.65em 0; }
               a { color: var(--accent); text-decoration: none; }
               a:hover { text-decoration: underline; }
@@ -784,6 +1033,30 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 background: var(--surface);
                 border-radius: 0 6px 6px 0;
               }
+              .gh-alert {
+                margin: 1em 0;
+                padding: 10px 14px;
+                border-left: 3.5px solid var(--alert-color, var(--accent));
+                border-radius: 0 8px 8px 0;
+                background: color-mix(in srgb, var(--alert-color, var(--accent)) 9%, var(--surface));
+              }
+              .gh-alert-title {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-weight: 650;
+                font-size: 0.92em;
+                color: var(--alert-color, var(--accent));
+                margin-bottom: 4px;
+              }
+              .gh-alert-title svg { width: 15px; height: 15px; fill: currentColor; flex-shrink: 0; }
+              .gh-alert-body > :first-child { margin-top: 0; }
+              .gh-alert-body > :last-child { margin-bottom: 0; }
+              .gh-alert-note { --alert-color: #2f81f7; }
+              .gh-alert-tip { --alert-color: #2ea043; }
+              .gh-alert-important { --alert-color: #8957e5; }
+              .gh-alert-warning { --alert-color: #d29922; }
+              .gh-alert-caution { --alert-color: #f85149; }
               code {
                 font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
                 font-size: 0.88em;
@@ -791,6 +1064,58 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 border-radius: 4px;
                 background: var(--surface);
               }
+              kbd {
+                display: inline-block;
+                padding: 2px 6px;
+                margin: 0 1px;
+                font-family: -apple-system, BlinkMacSystemFont, ui-monospace, SFMono-Regular, Menlo, monospace;
+                font-size: 0.82em;
+                line-height: 1.25;
+                color: var(--text);
+                vertical-align: middle;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-bottom-width: 2px;
+                border-radius: 5px;
+                box-shadow: inset 0 -1px 0 var(--border);
+              }
+              sub, sup { font-size: 0.78em; line-height: 0; position: relative; vertical-align: baseline; }
+              sup { top: -0.45em; }
+              sub { bottom: -0.25em; }
+              mark {
+                background: color-mix(in srgb, #ffd60a 42%, transparent);
+                color: inherit;
+                padding: 1px 4px;
+                border-radius: 3px;
+              }
+              del { opacity: 0.65; }
+              details {
+                margin: 0.9em 0;
+                padding: 10px 14px;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 10px;
+              }
+              details > summary {
+                cursor: pointer;
+                font-weight: 600;
+                list-style: none;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                user-select: none;
+              }
+              details > summary::-webkit-details-marker { display: none; }
+              details > summary::before {
+                content: "▸";
+                display: inline-block;
+                font-size: 0.85em;
+                color: var(--secondary);
+                transition: transform 0.16s ease;
+              }
+              details[open] > summary::before { transform: rotate(90deg); }
+              details[open] > summary { margin-bottom: 4px; }
+              details > summary + br { display: none; }
               .code-block {
                 position: relative;
                 margin: 1em 0;
@@ -827,14 +1152,26 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                 background: var(--surface);
                 border: 1px solid var(--border);
               }
-              table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: 0.94em; }
+              .table-wrap { overflow-x: auto; margin: 1em 0; }
+              table { border-collapse: collapse; width: 100%; font-size: 0.94em; }
+              .table-wrap table { margin: 0; }
               th, td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
               th { background: var(--surface); font-weight: 600; }
+              details table th { background: color-mix(in srgb, var(--text) 5%, var(--bg)); }
               ul, ol { padding-left: 1.6em; margin: 0.6em 0; }
-              li { margin: 0.25em 0; }
+              li { margin: 0.28em 0; }
               li.task { list-style: none; margin-left: -1.2em; }
+              dl { margin: 0.8em 0; }
+              dt { font-weight: 600; margin-top: 0.5em; }
+              dd { margin-left: 1.4em; color: var(--secondary); }
               hr { border: none; border-top: 1px solid var(--border); margin: 1.4em 0; }
-              img { max-width: 100%; border-radius: 6px; margin: 0.6em 0; }
+              picture { display: inline-block; }
+              img { max-width: 100%; height: auto; vertical-align: middle; }
+              p > img:only-child, figure img { border-radius: 8px; margin: 0.4em 0; }
+              p img:not(:only-child), a > img { margin: 2px 2px; border-radius: 3px; }
+              picture img { border-radius: 0; }
+              figure { margin: 1em 0; text-align: center; }
+              figcaption { font-size: 0.88em; color: var(--secondary); margin-top: 6px; }
             </style>
             </head>
             <body>
@@ -852,6 +1189,33 @@ private struct MarkdownLivePreviewWebView: NSViewRepresentable {
                   r.setProperty('--accent', v.accent);
                   r.setProperty('--border', v.border);
                 };
+                window.__foliaScrollToId = function(id) {
+                  if (!id) return false;
+                  let el = document.getElementById(id);
+                  if (!el) {
+                    const lower = id.toLowerCase();
+                    const nodes = document.querySelectorAll('[id]');
+                    for (const node of nodes) {
+                      if (node.id && node.id.toLowerCase() === lower) { el = node; break; }
+                    }
+                  }
+                  if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    return true;
+                  }
+                  return false;
+                };
+                document.addEventListener('click', function(e) {
+                  const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                  if (!a) return;
+                  const href = a.getAttribute('href') || '';
+                  if (href.startsWith('#')) {
+                    e.preventDefault();
+                    let targetId = href.slice(1);
+                    try { targetId = decodeURIComponent(targetId); } catch (_) {}
+                    window.__foliaScrollToId(targetId);
+                  }
+                });
                 window.__foliaSyncScroll = function(ratio) {
                   const maxScroll = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
                   __foliaSuppressUntil = performance.now() + 140;

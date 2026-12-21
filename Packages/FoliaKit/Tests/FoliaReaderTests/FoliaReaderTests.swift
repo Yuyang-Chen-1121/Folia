@@ -179,12 +179,176 @@ final class FoliaReaderTests: XCTestCase {
         XCTAssertEqual(refs[0].displayText, "My Editable Citation Label")
         XCTAssertNotNil(refs[0].labelRange)
 
+        let start = CFAbsoluteTimeGetCurrent()
         let html = MarkdownEngine.renderPreviewHTMLBody(from: md)
-        XCTAssertTrue(html.contains("<h1>Reading Notes</h1>"))
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        XCTAssertLessThan(elapsed, 0.1, "Markdown HTML rendering should be linear-time (<100ms), got \(elapsed)s")
+        XCTAssertTrue(html.contains("<h1 id=\"reading-notes\">Reading Notes</h1>"))
         XCTAssertTrue(html.contains("class=\"folia-ref\""))
         XCTAssertTrue(html.contains("My Editable Citation Label"))
         XCTAssertTrue(html.contains("<strong>bold</strong>"))
         XCTAssertTrue(html.contains("class=\"math-inline\""))
+    }
+
+    func testEmbeddedHTMLGFMAlertsAndSanitizationInMarkdownPreview() {
+        let md = """
+        <div align="center">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="assets/brand_dark.png">
+            <img src="assets/brand.png" width="92" height="92" alt="Folia">
+          </picture>
+
+          <h1>Folia</h1>
+
+          <p><strong>macOS 原生文献、电子书与笔记工作台</strong></p>
+
+          <p>
+            <a href="https://github.com/Yuyang-Chen-1121/Folia/releases"><img src="https://img.shields.io/badge/Release-v1.0.1-1f6feb?style=flat-square&logo=apple" alt="v1.0.1"></a>
+            <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-2ea44f?style=flat-square" alt="Apache-2.0"></a>
+          </p>
+
+          <p>
+            <strong><a href="#下载与安装">下载安装</a></strong> ·
+            <a href="#快捷键与源码构建">快捷键与源码</a>
+          </p>
+        </div>
+
+        <p align="center">
+          <img src="assets/readme/workspace.webp" width="1120" loading="lazy" alt="Workspace">
+        </p>
+
+        <!-- hidden build comment -->
+
+        ## 下载与安装
+
+        - 按 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>N</kbd> 新建笔记，保留 `<div>` 代码字面量与 Array<String> 泛型，以及 <sub>下标</sub> &nbsp;。
+
+        > [!NOTE]
+        > 首次打开若遇拦截，前往「**系统设置**」允许即可。
+
+        ## 快捷键与源码构建
+
+        <details>
+        <summary>⌨️ 常用快捷键</summary>
+        <br>
+
+        | 快捷键 | 功能 |
+        | :---: | ---: |
+        | <kbd>⌘</kbd><kbd>\\\\</kbd> | 切换侧边栏 |
+        | <kbd>⌘</kbd><kbd>\\</kbd> | 单反斜杠键帽 |
+
+        ```bash
+        bash Scripts/test.sh
+        ```
+
+        </details>
+
+        <div align="center">
+          <a href="https://example.com/releases">Releases</a> ·
+          <a href="LICENSE">Apache-2.0 License</a>
+        </div>
+
+        <script>alert('xss')</script>
+        <iframe src="https://evil.example"></iframe>
+        <img src="ok.png" onerror="alert(1)" alt="safe">
+        <a href="javascript:alert(1)">bad-link</a>
+        <span style="color: #007aff">good-span</span>
+        <span style="background: url(https://evil.example)">stripped-style</span>
+        """
+
+        // Outline extracts both HTML <h1> and Markdown ## headings
+        let headings = MarkdownEngine.extractHeadings(from: md)
+        XCTAssertEqual(headings.map(\.title), ["Folia", "下载与安装", "快捷键与源码构建"])
+        XCTAssertEqual(headings[0].level, 1)
+
+        let start = CFAbsoluteTimeGetCurrent()
+        let html = MarkdownEngine.renderPreviewHTMLBody(from: md)
+        let elapsed = CFAbsoluteTimeGetCurrent() - start
+        XCTAssertLessThan(elapsed, 0.1, "Markdown HTML rendering should be linear-time (<100ms), got \(elapsed)s")
+
+        // Hero HTML container, <picture>, <source>, <img>, headings with anchor IDs
+        XCTAssertTrue(html.contains(#"<div align="center">"#))
+        XCTAssertTrue(html.contains("<picture>"))
+        XCTAssertTrue(html.contains(#"<source media="(prefers-color-scheme: dark)" srcset="assets/brand_dark.png" />"#))
+        XCTAssertTrue(html.contains(#"<img src="assets/brand.png" width="92" height="92" alt="Folia" />"#))
+        XCTAssertTrue(html.contains(#"<h1 id="folia">Folia</h1>"#))
+        XCTAssertTrue(html.contains(#"<h2 id="下载与安装">下载与安装</h2>"#))
+        XCTAssertTrue(html.contains(#"<h2 id="快捷键与源码构建">快捷键与源码构建</h2>"#))
+        XCTAssertTrue(html.contains(#"<p align="center">"#))
+        XCTAssertTrue(html.contains(#"src="assets/readme/workspace.webp""#))
+        XCTAssertTrue(html.contains(#"loading="lazy""#))
+
+        // Multi-line HTML <p> and inline HTML cluster inside <div> must NOT inject <br /> between horizontal items
+        XCTAssertFalse(html.contains("下载安装</a></strong> ·<br />"))
+        XCTAssertFalse(html.contains("Releases</a> ·<br />"))
+
+        // Inline HTML elements & Markdown backslash escapes
+        XCTAssertTrue(html.contains("<kbd>⇧</kbd><kbd>⌘</kbd><kbd>N</kbd>"))
+        XCTAssertTrue(html.contains("<kbd>\\</kbd>"))
+        XCTAssertTrue(html.contains("<sub>下标</sub>"))
+        XCTAssertTrue(html.contains("&nbsp;"))
+
+        // Code spans and non-HTML generics remain safely escaped
+        XCTAssertTrue(html.contains("<code>&lt;div&gt;</code>"))
+        XCTAssertTrue(html.contains("Array&lt;String&gt;"))
+
+        // HTML comments are stripped
+        XCTAssertFalse(html.contains("hidden build comment"))
+
+        // GitHub Alert callout renders cleanly
+        XCTAssertTrue(html.contains(#"class="gh-alert gh-alert-note""#))
+        XCTAssertTrue(html.contains("<strong>系统设置</strong>"))
+
+        // <details> recursively renders Markdown GFM table (with alignments) and fenced bash code block
+        XCTAssertTrue(html.contains("<details>"))
+        XCTAssertTrue(html.contains("<summary>⌨️ 常用快捷键</summary>"))
+        XCTAssertTrue(html.contains(#"<th style="text-align:center">快捷键</th>"#))
+        XCTAssertTrue(html.contains(#"<td style="text-align:right">切换侧边栏</td>"#))
+        XCTAssertTrue(html.contains(#"<div class="code-lang">bash</div>"#))
+        XCTAssertTrue(html.contains("bash Scripts/test.sh"))
+
+        // Security / XSS sanitization
+        XCTAssertFalse(html.contains("<script"))
+        XCTAssertFalse(html.contains("alert('xss')"))
+        XCTAssertFalse(html.contains("<iframe"))
+        XCTAssertFalse(html.contains("onerror"))
+        XCTAssertFalse(html.contains("javascript:"))
+        XCTAssertTrue(html.contains(#"<img src="ok.png" alt="safe" />"#))
+        XCTAssertTrue(html.contains(#"<span style="color: #007aff">good-span</span>"#))
+        XCTAssertFalse(html.contains("evil.example"))
+
+        // Zero raw HTML tags accidentally escaped
+        for forbidden in ["&lt;div ", "&lt;picture", "&lt;source", "&lt;img ", "&lt;kbd&gt;", "&lt;details&gt;", "&lt;summary&gt;", "&lt;sub&gt;", "&lt;p "] {
+            XCTAssertFalse(html.contains(forbidden), "Found unexpectedly escaped HTML token: \(forbidden)")
+        }
+
+        // Also validate the repository's actual README.md end-to-end when present on disk
+        let repoREADME = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // FoliaReaderTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // FoliaKit
+            .deletingLastPathComponent() // Packages
+            .deletingLastPathComponent() // Repo root
+            .appendingPathComponent("README.md")
+        if let readmeText = try? String(contentsOf: repoREADME, encoding: .utf8) {
+            let readmeStart = CFAbsoluteTimeGetCurrent()
+            let readmeHTML = MarkdownEngine.renderPreviewHTMLBody(from: readmeText)
+            XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - readmeStart, 0.1)
+            XCTAssertTrue(readmeHTML.contains(#"<div align="center">"#))
+            XCTAssertTrue(readmeHTML.contains("<picture>"))
+            XCTAssertTrue(readmeHTML.contains(#"<h1 id="folia">Folia</h1>"#))
+            XCTAssertTrue(readmeHTML.contains(#"<h2 id="下载与安装">下载与安装</h2>"#))
+            XCTAssertTrue(readmeHTML.contains(#"class="gh-alert gh-alert-note""#))
+            XCTAssertTrue(readmeHTML.contains("<details>"))
+            XCTAssertTrue(readmeHTML.contains("<kbd>\\</kbd>"))
+            XCTAssertFalse(readmeHTML.contains("&lt;div"))
+            XCTAssertFalse(readmeHTML.contains("&lt;picture"))
+            XCTAssertFalse(readmeHTML.contains("&lt;img"))
+            XCTAssertFalse(readmeHTML.contains("&lt;kbd"))
+            XCTAssertFalse(readmeHTML.contains("&lt;details"))
+            XCTAssertFalse(readmeHTML.contains("&lt;summary"))
+            XCTAssertFalse(readmeHTML.contains("&lt;p "))
+        }
     }
 
     func testEPUBCoverSubjectsDescriptionAndOpeningBlurb() throws {

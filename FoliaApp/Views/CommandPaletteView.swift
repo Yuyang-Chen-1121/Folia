@@ -103,7 +103,7 @@ struct CommandPaletteView: View {
             PaletteItem(
                 id: "cmd.about",
                 title: appState.tr("关于 Folia", "About Folia"),
-                subtitle: "V1.0.0 · Apache-2.0",
+                subtitle: "V\(FoliaUpdateService.currentAppVersion) · Apache-2.0",
                 keywords: "about version license apache 关于 版本 协议",
                 icon: "info.circle",
                 shortcut: nil
