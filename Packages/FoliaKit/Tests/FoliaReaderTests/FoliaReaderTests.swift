@@ -441,4 +441,124 @@ final class FoliaReaderTests: XCTestCase {
         XCTAssertEqual(quickMobi?.title, "Fast Shelf Mobi")
         XCTAssertTrue(quickMobi?.description?.contains("Rapid PalmDB inspection") == true)
     }
+
+    func testEPUBHTMLCharsetInjectionAndGBKTranscodingPreventsMojibake() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("folia_epub_enc_\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let containerXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """
+        let opfXML = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>龙族全套测试</dc:title>
+            <dc:creator>江南</dc:creator>
+          </metadata>
+          <manifest>
+            <item id="ch1" href="text00000.html" media-type="application/xhtml+xml"/>
+            <item id="ch2" href="text00001.html" media-type="application/xhtml+xml"/>
+            <item id="ch3" href="text00002.html" media-type="application/xhtml+xml"/>
+            <item id="ch4" href="chapter4.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine>
+            <itemref idref="ch1"/>
+            <itemref idref="ch2"/>
+            <itemref idref="ch3"/>
+            <itemref idref="ch4"/>
+          </spine>
+        </package>
+        """
+
+        // 1. Exact Longzu / Epubor pattern: .html UTF-8 with empty <head><title></title></head>, no BOM, no <meta charset>
+        let ch1UTF8NoMeta = """
+        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+        <head><title></title>
+        </head>
+        <body><p><b>丛　书　目　录</b> 龙族Ⅰ·火之晨曦，这是一段用于测试中文编码完整性、无 meta charset 声明的旧版 EPUB 章节正文内容，确保书架简介与正文均无乱码。</p></body>
+        </html>
+        """
+
+        // 2. .html with XML declaration only (ignored by HTML5 parser in WKWebView!)
+        let ch2XMLDeclOnly = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <html><head><title>三国志</title></head><body><p>统一与分裂——中国历史的启示。</p></body></html>
+        """
+
+        // 3. GB18030 / GB2312 encoded .html chapter
+        let ch3GBKString = """
+        <html><head><meta http-equiv="Content-Type" content="text/html; charset=gb2312" /><title>旧版章节</title></head><body><p>卡塞尔学院与青铜与火之王。</p></body></html>
+        """
+        let ch3GBKData = try XCTUnwrap(ch3GBKString.data(using: DetectedTextEncoding.gb18030.stringEncoding))
+
+        // 4. Standard UTF-8 .xhtml chapter (should remain untouched)
+        let ch4XHTML = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>XHTML</title></head><body><p>标准 XHTML 章节内容。</p></body></html>
+        """
+
+        let zipData = PureSwiftZIPExtractor.createStoredZIP(entries: [
+            ("META-INF/container.xml", Data(containerXML.utf8)),
+            ("OEBPS/content.opf", Data(opfXML.utf8)),
+            ("OEBPS/text00000.html", Data(ch1UTF8NoMeta.utf8)),
+            ("OEBPS/text00001.html", Data(ch2XMLDeclOnly.utf8)),
+            ("OEBPS/text00002.html", ch3GBKData),
+            ("OEBPS/chapter4.xhtml", Data(ch4XHTML.utf8)),
+        ])
+        let epubURL = tmpDir.appendingPathComponent("longzu_encoding_test.epub")
+        try zipData.write(to: epubURL)
+
+        // Pre-seed a stale v2 cache manifest to verify v3 cache upgrade automatically normalizes existing cached books
+        let cacheRoot = tmpDir.appendingPathComponent("cache", isDirectory: true)
+        let staleDir = cacheRoot.appendingPathComponent("sha_longzu_test", isDirectory: true)
+        try FileManager.default.createDirectory(at: staleDir, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: staleDir.appendingPathComponent(".folia_epub_package_v2.json"))
+
+        let pkg = try EPUBEngine.prepareBook(epubURL: epubURL, sha256: "sha_longzu_test", cacheRoot: cacheRoot)
+        XCTAssertEqual(pkg.chapters.count, 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staleDir.appendingPathComponent(".folia_epub_package_v3.json").path))
+
+        // Verify chapter 1 (.html without meta charset) now declares <meta charset="utf-8" /> within first 1024 bytes
+        let cachedCh1 = try String(contentsOf: pkg.chapterURL(for: pkg.chapters[0]), encoding: .utf8)
+        XCTAssertTrue(cachedCh1.contains(#"<head><meta charset="utf-8" /><title></title>"#))
+        XCTAssertTrue(cachedCh1.contains("龙族Ⅰ·火之晨曦"))
+        let ch1HeadBytes = Data(cachedCh1.utf8).prefix(1024)
+        XCTAssertTrue(String(decoding: ch1HeadBytes, as: UTF8.self).contains(#"charset="utf-8""#))
+
+        // Verify chapter 2 (.html with only <?xml?>) also received <meta charset="utf-8" />
+        let cachedCh2 = try String(contentsOf: pkg.chapterURL(for: pkg.chapters[1]), encoding: .utf8)
+        XCTAssertTrue(cachedCh2.contains(#"<meta charset="utf-8" />"#))
+        XCTAssertTrue(cachedCh2.contains("统一与分裂"))
+
+        // Verify chapter 3 (GB2312 bytes) was transcoded to UTF-8 and charset header rewritten from gb2312 -> utf-8
+        let cachedCh3 = try String(contentsOf: pkg.chapterURL(for: pkg.chapters[2]), encoding: .utf8)
+        XCTAssertTrue(cachedCh3.contains("卡塞尔学院与青铜与火之王"))
+        XCTAssertTrue(cachedCh3.lowercased().contains("charset=utf-8"))
+        XCTAssertFalse(cachedCh3.lowercased().contains("gb2312"))
+
+        // Verify chapter 4 (already UTF-8 .xhtml) stayed untouched
+        let cachedCh4 = try String(contentsOf: pkg.chapterURL(for: pkg.chapters[3]), encoding: .utf8)
+        XCTAssertEqual(cachedCh4, ch4XHTML)
+
+        // Verify FTS5 plain-text extraction, quick shelf metadata, and continuous scroll HTML all preserve Chinese cleanly
+        let segments = EPUBEngine.extractPlainTextSegments(from: pkg)
+        XCTAssertTrue(segments.contains { $0.text.contains("龙族Ⅰ·火之晨曦") })
+        XCTAssertTrue(segments.contains { $0.text.contains("卡塞尔学院与青铜与火之王") })
+
+        let scrollURL = try EPUBEngine.prepareContinuousScrollHTML(for: pkg)
+        let scrollHTML = try String(contentsOf: scrollURL, encoding: .utf8)
+        XCTAssertTrue(scrollHTML.contains("龙族Ⅰ·火之晨曦"))
+        XCTAssertTrue(scrollHTML.contains("卡塞尔学院与青铜与火之王"))
+
+        let quickMeta = EPUBEngine.extractQuickShelfMetadata(epubURL: epubURL)
+        XCTAssertEqual(quickMeta?.title, "龙族全套测试")
+        XCTAssertTrue(quickMeta?.description?.contains("龙族Ⅰ·火之晨曦") == true)
+    }
 }

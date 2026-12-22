@@ -525,9 +525,9 @@ public enum EPUBEngine {
                 guard let href = opfParser.manifestHrefByID[itemID],
                       let entry = findEntry(resolveRelative(href)) ?? findEntry(href),
                       entry.uncompressedSize < 450_000,
-                      let data = PureSwiftZIPExtractor.extractEntry(entry, from: zipData),
-                      let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+                      let data = PureSwiftZIPExtractor.extractEntry(entry, from: zipData)
                 else { continue }
+                let html = decodeHTMLData(data).text
                 let plain = stripHTML(String(html.prefix(6000)))
                 let lowered = plain.lowercased()
                 if plain.count < 40 { continue }
@@ -594,7 +594,7 @@ public enum EPUBEngine {
 
     public static func prepareBook(epubURL: URL, sha256: String, cacheRoot: URL) throws -> EPUBPackage {
         let targetDir = cacheRoot.appendingPathComponent(sha256, isDirectory: true)
-        let manifestCache = targetDir.appendingPathComponent(".folia_epub_package_v2.json")
+        let manifestCache = targetDir.appendingPathComponent(".folia_epub_package_v3.json")
 
         if let cachedData = try? Data(contentsOf: manifestCache),
            let cached = try? JSONDecoder().decode(EPUBPackage.self, from: cachedData),
@@ -613,12 +613,25 @@ public enum EPUBEngine {
             try PureSwiftZIPExtractor.extract(zipURL: epubURL, to: targetDir)
         }
 
+        // Normalize chapter HTML/XHTML encodings to UTF-8 and ensure .html/.htm chapters declare
+        // <meta charset="utf-8" /> within WebKit's 1024-byte prescan window (prevents ISO-8859-1 mojibake).
+        normalizeCachedHTMLChapters(in: targetDir)
+
         let containerURL = targetDir.appendingPathComponent("META-INF/container.xml")
         let containerData = try Data(contentsOf: containerURL)
         let opfRelPath = parseContainerOPFPath(containerData) ?? "content.opf"
         let opfURL = targetDir.appendingPathComponent(opfRelPath)
         let opfDirRel = (opfRelPath as NSString).deletingLastPathComponent
         let opfData = try Data(contentsOf: opfURL)
+
+        // Remove any stale combined scroll HTML from previous cache versions so Scroll Mode uses normalized text
+        let opfBaseDir = opfDirRel.isEmpty
+            ? targetDir
+            : targetDir.appendingPathComponent(opfDirRel, isDirectory: true)
+        let staleScrollHTML = opfBaseDir.appendingPathComponent("_folia_continuous_scroll_v1.html")
+        if FileManager.default.fileExists(atPath: staleScrollHTML.path) {
+            try? FileManager.default.removeItem(at: staleScrollHTML)
+        }
 
         let opfParser = OPFParser()
         let xml = XMLParser(data: opfData)
@@ -671,8 +684,8 @@ public enum EPUBEngine {
         var segments: [(Int, String)] = []
         for chapter in package.chapters {
             let url = package.chapterURL(for: chapter)
-            if let data = try? Data(contentsOf: url),
-               let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+            if let data = try? Data(contentsOf: url) {
+                let html = decodeHTMLData(data).text
                 let plain = stripHTML(html)
                 if !plain.isEmpty {
                     segments.append((chapter.index + 1, plain))
@@ -690,9 +703,8 @@ public enum EPUBEngine {
         let boilerplateMarkers = ["project gutenberg", "this ebook is for the use of anyone", "table of contents", "contents"]
         for chapter in package.chapters.prefix(5) {
             let url = package.chapterURL(for: chapter)
-            guard let data = try? Data(contentsOf: url),
-                  let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
-            else { continue }
+            guard let data = try? Data(contentsOf: url) else { continue }
+            let html = decodeHTMLData(data).text
             let plain = stripHTML(html)
             let lowered = plain.lowercased()
             if plain.count < 40 { continue }
@@ -703,8 +715,8 @@ public enum EPUBEngine {
         }
         // Fallback to first chapter if every chapter had preamble text
         if let first = package.chapters.first,
-           let data = try? Data(contentsOf: package.chapterURL(for: first)),
-           let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+           let data = try? Data(contentsOf: package.chapterURL(for: first)) {
+            let html = decodeHTMLData(data).text
             let plain = stripHTML(html)
             if !plain.isEmpty {
                 return plain.count > maxLength ? String(plain.prefix(maxLength)) + "…" : plain
@@ -736,9 +748,8 @@ public enum EPUBEngine {
 
         for chapter in package.chapters {
             let chapterFileURL = package.chapterURL(for: chapter)
-            guard let data = try? Data(contentsOf: chapterFileURL),
-                  let rawHTML = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
-            else { continue }
+            guard let data = try? Data(contentsOf: chapterFileURL) else { continue }
+            let rawHTML = decodeHTMLData(data).text
 
             let chapterSubDir = (chapter.relativeHref as NSString).deletingLastPathComponent
 
@@ -1076,6 +1087,259 @@ public enum EPUBEngine {
         parser.delegate = delegate
         parser.parse()
         return delegate.labelsByHref
+    }
+
+    // MARK: - Chapter HTML/XHTML Encoding Detection & UTF-8 Charset Normalization
+
+    /// Decodes EPUB chapter bytes with BOM detection, strict UTF-8 validation, declared-charset sniffing
+    /// (GB18030/GBK/GB2312/Big5/Shift-JIS/EUC-KR/Windows-1252), and `PlainTextEngine` fallback.
+    public static func decodeHTMLData(_ data: Data) -> (text: String, wasUTF8: Bool) {
+        if data.isEmpty {
+            return ("", true)
+        }
+        if data.starts(with: [0xEF, 0xBB, 0xBF]),
+           let str = String(data: data.dropFirst(3), encoding: .utf8) {
+            return (str, true)
+        }
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]),
+           let str = String(data: data, encoding: .utf16) {
+            return (str, false)
+        }
+        if let str = String(data: data, encoding: .utf8) {
+            return (str, true)
+        }
+
+        // Sniff explicit declared charset/encoding in header bytes (ASCII-compatible prefix)
+        let headerBytes = data.prefix(2048)
+        if let headerASCII = String(data: headerBytes, encoding: .isoLatin1),
+           let declaredName = extractDeclaredCharsetName(from: headerASCII),
+           let enc = stringEncoding(forCharsetName: declaredName),
+           let decoded = String(data: data, encoding: enc) {
+            return (decoded, false)
+        }
+
+        let fallback = PlainTextEngine.decode(data: data)
+        return (fallback.text, fallback.encoding == .utf8)
+    }
+
+    /// Ensures cached `.html`/`.htm`/`.xhtml` chapters inside the unpacked EPUB cache directory are UTF-8
+    /// and that `.html`/`.htm` chapters explicitly declare `<meta charset="utf-8" />` inside WebKit's
+    /// 1024-byte prescan window. Never modifies the user's original EPUB file.
+    private static func normalizeCachedHTMLChapters(in directoryURL: URL) {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: directoryURL,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        while let fileURL = enumerator.nextObject() as? URL {
+            let ext = fileURL.pathExtension.lowercased()
+            guard ext == "html" || ext == "htm" || ext == "xhtml" else { continue }
+            if fileURL.lastPathComponent == "_folia_continuous_scroll_v1.html" { continue }
+
+            guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true,
+                  let data = try? Data(contentsOf: fileURL)
+            else { continue }
+
+            let decoded = decodeHTMLData(data)
+            if let normalized = normalizeHTMLDocument(decoded.text, isXHTML: ext == "xhtml", wasUTF8: decoded.wasUTF8) {
+                try? normalized.write(to: fileURL, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
+    /// Returns a normalized UTF-8 HTML/XHTML string if modification is needed, or `nil` when already safe.
+    static func normalizeHTMLDocument(_ text: String, isXHTML: Bool, wasUTF8: Bool) -> String? {
+        let prescanSlice = utf8PrefixString(text, maxBytes: 1024)
+        let headInspectSlice = String(text.prefix(4096))
+
+        let hasUTF8MetaInPrescan = containsUTF8MetaCharset(in: prescanSlice)
+        let hasNonUTF8Meta = containsNonUTF8MetaCharset(in: headInspectSlice)
+        let hasNonUTF8XMLDecl = containsNonUTF8XMLDeclaration(in: headInspectSlice)
+
+        if isXHTML {
+            // XML parser defaults to UTF-8 automatically; only touch .xhtml if it was non-UTF-8 or declared non-UTF-8
+            guard !wasUTF8 || hasNonUTF8XMLDecl || hasNonUTF8Meta else { return nil }
+            var out = text
+            if hasNonUTF8XMLDecl {
+                out = rewriteXMLDeclarationToUTF8(in: out)
+            }
+            if hasNonUTF8Meta {
+                out = rewriteMetaCharsetsToUTF8(in: out)
+            }
+            return out
+        }
+
+        // .html / .htm loaded via WKWebView.loadFileURL uses HTML5 parser with NO HTTP Content-Type header:
+        // it MUST be UTF-8 AND declare <meta charset="utf-8" /> within the first 1024 bytes.
+        if wasUTF8 && hasUTF8MetaInPrescan && !hasNonUTF8Meta && !hasNonUTF8XMLDecl {
+            return nil
+        }
+
+        var out = text
+        if hasNonUTF8XMLDecl {
+            out = rewriteXMLDeclarationToUTF8(in: out)
+        }
+        if hasNonUTF8Meta {
+            out = rewriteMetaCharsetsToUTF8(in: out)
+        }
+
+        if !containsUTF8MetaCharset(in: utf8PrefixString(out, maxBytes: 1024)) {
+            out = injectUTF8MetaCharset(into: out)
+        }
+        return out
+    }
+
+    private static func utf8PrefixString(_ text: String, maxBytes: Int) -> String {
+        let utf8 = text.utf8
+        if utf8.count <= maxBytes { return text }
+        var idx = utf8.index(utf8.startIndex, offsetBy: maxBytes)
+        while idx > utf8.startIndex && idx.samePosition(in: text) == nil {
+            idx = utf8.index(before: idx)
+        }
+        return String(text[..<(idx.samePosition(in: text) ?? text.startIndex)])
+    }
+
+    private static func extractDeclaredCharsetName(from header: String) -> String? {
+        let patterns = [
+            #"(?i)<meta\b[^>]*\bcharset\s*=\s*["']?\s*([a-z0-9_\-]+)"#,
+            #"(?i)<meta\b[^>]*\bcontent\s*=\s*["'][^"']*charset\s*=\s*([a-z0-9_\-]+)"#,
+            #"(?i)<\?xml\b[^>]*\bencoding\s*=\s*["']([a-z0-9_\-]+)["']"#,
+        ]
+        let ns = header as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let m = regex.firstMatch(in: header, range: full) {
+                return ns.substring(with: m.range(at: 1)).lowercased()
+            }
+        }
+        return nil
+    }
+
+    private static func stringEncoding(forCharsetName name: String) -> String.Encoding? {
+        switch name.lowercased() {
+        case "utf-8", "utf8":
+            return .utf8
+        case "utf-16", "utf16":
+            return .utf16
+        case "utf-16le":
+            return .utf16LittleEndian
+        case "utf-16be":
+            return .utf16BigEndian
+        case "gbk", "gb2312", "gb18030", "gb_2312-80", "x-gbk", "csgb2312":
+            return DetectedTextEncoding.gb18030.stringEncoding
+        case "big5", "big5-hkscs", "x-big5":
+            let cf = CFStringEncoding(CFStringEncodings.big5_HKSCS_1999.rawValue)
+            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+        case "shift_jis", "shift-jis", "sjis", "x-sjis":
+            return .shiftJIS
+        case "euc-jp":
+            return .japaneseEUC
+        case "euc-kr", "ks_c_5601-1987":
+            let cf = CFStringEncoding(CFStringEncodings.EUC_KR.rawValue)
+            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(cf))
+        case "windows-1252", "cp1252":
+            return .windowsCP1252
+        case "iso-8859-1", "latin1":
+            return .isoLatin1
+        default:
+            return nil
+        }
+    }
+
+    private static func containsUTF8MetaCharset(in slice: String) -> Bool {
+        let patterns = [
+            #"(?i)<meta\b[^>]*\bcharset\s*=\s*["']?\s*utf-?8\b"#,
+            #"(?i)<meta\b[^>]*\bcontent\s*=\s*["'][^"']*charset\s*=\s*utf-?8\b"#,
+        ]
+        let ns = slice as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        return patterns.contains { pattern in
+            (try? NSRegularExpression(pattern: pattern))?.firstMatch(in: slice, range: full) != nil
+        }
+    }
+
+    private static func containsNonUTF8MetaCharset(in slice: String) -> Bool {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(?i)<meta\b[^>]*\bcharset\s*=\s*["']?\s*([a-z0-9_\-]+)"#
+        ) else { return false }
+        let ns = slice as NSString
+        let matches = regex.matches(in: slice, range: NSRange(location: 0, length: ns.length))
+        for m in matches {
+            let val = ns.substring(with: m.range(at: 1)).lowercased()
+            if val != "utf-8" && val != "utf8" {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func containsNonUTF8XMLDeclaration(in slice: String) -> Bool {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(?i)<\?xml\b[^>]*\bencoding\s*=\s*["']([a-z0-9_\-]+)["']"#
+        ) else { return false }
+        let ns = slice as NSString
+        guard let m = regex.firstMatch(in: slice, range: NSRange(location: 0, length: ns.length)) else { return false }
+        let val = ns.substring(with: m.range(at: 1)).lowercased()
+        return val != "utf-8" && val != "utf8"
+    }
+
+    private static func rewriteXMLDeclarationToUTF8(in text: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(?i)(<\?xml\b[^>]*\bencoding\s*=\s*["'])([a-z0-9_\-]+)(["'])"#
+        ) else { return text }
+        let limit = min((text as NSString).length, 512)
+        return regex.stringByReplacingMatches(
+            in: text,
+            range: NSRange(location: 0, length: limit),
+            withTemplate: "$1UTF-8$3"
+        )
+    }
+
+    private static func rewriteMetaCharsetsToUTF8(in text: String) -> String {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(?i)(<meta\b[^>]*\bcharset\s*=\s*["']?\s*)([a-z0-9_\-]+)"#
+        ) else { return text }
+        let limit = min((text as NSString).length, 4096)
+        return regex.stringByReplacingMatches(
+            in: text,
+            range: NSRange(location: 0, length: limit),
+            withTemplate: "$1utf-8"
+        )
+    }
+
+    private static func injectUTF8MetaCharset(into text: String) -> String {
+        let ns = text as NSString
+        let searchLimit = min(ns.length, 4096)
+        let searchRange = NSRange(location: 0, length: searchLimit)
+
+        // 1. Best placement: immediately inside <head...> so it is guaranteed within the first 1024 bytes
+        if let headRegex = try? NSRegularExpression(pattern: #"(?i)<head(?:\s+[^>]*)?>"#),
+           let m = headRegex.firstMatch(in: text, range: searchRange) {
+            let insertAt = NSMaxRange(m.range)
+            var out = text
+            if let r = Range(NSRange(location: insertAt, length: 0), in: out) {
+                out.replaceSubrange(r, with: "<meta charset=\"utf-8\" />")
+                return out
+            }
+        }
+
+        // 2. Fallback: immediately after <html...>
+        if let htmlRegex = try? NSRegularExpression(pattern: #"(?i)<html(?:\s+[^>]*)?>"#),
+           let m = htmlRegex.firstMatch(in: text, range: searchRange) {
+            let insertAt = NSMaxRange(m.range)
+            var out = text
+            if let r = Range(NSRange(location: insertAt, length: 0), in: out) {
+                out.replaceSubrange(r, with: "<head><meta charset=\"utf-8\" /></head>")
+                return out
+            }
+        }
+
+        // 3. Bare fragment fallback
+        return "<meta charset=\"utf-8\" />\n" + text
     }
 }
 

@@ -9,7 +9,7 @@
   <p><strong>macOS 原生文献、电子书与笔记工作台</strong></p>
 
   <p>
-    <a href="https://github.com/Yuyang-Chen-1121/Folia/releases"><img src="https://img.shields.io/badge/Release-v1.0.2-1f6feb?style=flat-square" alt="v1.0.2"></a>
+    <a href="https://github.com/Yuyang-Chen-1121/Folia/releases"><img src="https://img.shields.io/badge/Release-v1.0.3-1f6feb?style=flat-square" alt="v1.0.3"></a>
     <img src="https://img.shields.io/badge/macOS-14.0%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="macOS 14.0+">
     <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-555555?style=flat-square" alt="Universal">
     <img src="https://img.shields.io/badge/Swift%206-Zero%20Deps-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6">
@@ -81,11 +81,11 @@
 
 前往 **[GitHub Releases](https://github.com/Yuyang-Chen-1121/Folia/releases)** 下载 **macOS 14.0+** 通用安装包（支持 Apple Silicon 与 Intel）：
 
-- **DMG（推荐）**：打开 `Folia-1.0.2-macOS-universal.dmg`，将 **Folia.app** 拖入「应用程序」。
-- **ZIP**：解压 `Folia-1.0.2-macOS-universal.zip`，将 **Folia.app** 移至「应用程序」。
+- **DMG（推荐）**：打开 `Folia-1.0.3-macOS-universal.dmg`，将 **Folia.app** 拖入「应用程序」。
+- **ZIP**：解压 `Folia-1.0.3-macOS-universal.zip`，将 **Folia.app** 移至「应用程序」。
 
 > [!NOTE]
-> v1.0.2 使用本地临时签名，未经 Apple 公证。首次打开若遇系统拦截，前往「**系统设置 → 隐私与安全性**」点击「**仍要打开**」即可（[Apple 指南](https://support.apple.com/zh-cn/102445)）。
+> v1.0.3 使用本地临时签名，未经 Apple 公证。首次打开若遇系统拦截，前往「**系统设置 → 隐私与安全性**」点击「**仍要打开**」即可（[Apple 指南](https://support.apple.com/zh-cn/102445)）。
 
 ---
 
